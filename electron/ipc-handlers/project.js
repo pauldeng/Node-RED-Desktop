@@ -38,7 +38,7 @@ export function registerProjectRoutes() {
 
   //Read full config.json file
   ipcMain.handle('POST:/ctl_project_startWoker', async (event, data) => {
-    ChildProcessManagerRED.starWorker(data.id, data.name);
+    return await ChildProcessManagerRED.starWorker(data.id);
   })
 
   ipcMain.handle('POST:/ctl_project_windows_openEditor', async (event, data) => {
@@ -48,12 +48,12 @@ export function registerProjectRoutes() {
 
   //Read full config.json file
   ipcMain.handle('POST:/ctl_project_stopWoker', async (event, data) => {
-    ChildProcessManagerRED.stopWorker(data.id, data.name);
+    return await ChildProcessManagerRED.stopWorker(data.id);
   })
 
   //Read full config.json file
   ipcMain.handle('POST:/ctl_project_restartWoker', async (event, data) => {
-    ChildProcessManagerRED.restartWorker(data.id, data.name);
+    return await ChildProcessManagerRED.restartWorker(data.id);
   })
 
   //Read full config.json file

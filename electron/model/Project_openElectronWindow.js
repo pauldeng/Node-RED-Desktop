@@ -1,6 +1,5 @@
-import ElectronWindow from "../services/electron/ElectronWindow.js";
+import ElectronWindow, { isWebUrl } from "../services/electron/ElectronWindow.js";
 import Settings_file from "../services/Settings_file.js";
-import { isWebUrl } from "../services/ProjectTransfer.js";
 import Logger from "../services/Logger.js";
 import { shell } from "electron";
 
@@ -17,7 +16,7 @@ class Project_openElectronWindow {
 
             switch (iAction) {
                 case "open_editor":
-                    ElectronWindow.BrowserWindowURL(webUrl(project.UrlAdmin), iFullscreen);
+                    ElectronWindow.BrowserWindowURL(project.UrlAdmin, iFullscreen);
                     break;
 
                 case "open_editor_web":
@@ -26,7 +25,7 @@ class Project_openElectronWindow {
                     break;
 
                 case "open_dashboard":
-                    ElectronWindow.BrowserWindowURL(webUrl(project.UrlDashboard), iFullscreen);
+                    ElectronWindow.BrowserWindowURL(project.UrlDashboard, iFullscreen);
                     break;
 
                 case "open_dashboard_web":

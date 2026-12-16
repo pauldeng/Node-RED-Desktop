@@ -1,6 +1,6 @@
 // ChildProcessManagerRED.js
 import Settings_file from "../Settings_file.js";
-import fs from 'fs';
+import fs from 'fs/promises';
 import path from 'path';
 import { fork } from 'child_process';
 import { app } from "electron";
@@ -8,294 +8,226 @@ import { app } from "electron";
 import ElectronWindow from "../electron/ElectronWindow.js";
 import Logger from "../Logger.js";
 import { prepareGit } from "../GitFolder.js";
-import { fileURLToPath } from 'url';
 
+const MAX_RETRIES = 5;
+const BASE_DELAY_MS = 2000;
+const GOOD_OPERATION_MS = 60_000;
+const STOP_LIMIT_MS = 10_000;
+const LOG_DAYS = 14;
 
-// __dirname em ESM:
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// The log file for today (0), or for a number of days before today.
+function logName(daysAgo = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  const pad = (n) => n.toString().padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_log_nodered.txt`;
+}
+
+// Writes the output of a worker to one file for each day. It reads all output, also if a write
+// fails, because a worker stops when nobody reads its output.
+async function writeLog(stream, folder) {
+  let today, failed;
+  for await (const chunk of stream) {
+    try {
+      if (today !== logName()) {
+        today = logName();
+        const oldest = logName(LOG_DAYS - 1);
+        const old = (await fs.readdir(folder)).filter(name => /^\d{8}_log_nodered\.txt$/.test(name) && name < oldest);
+        await Promise.all(old.map(name => fs.rm(path.join(folder, name), { force: true })));
+      }
+      await fs.appendFile(path.join(folder, today), chunk);
+      failed = false;
+    } catch (error) {
+      if (!failed) Logger.error(`Could not write the log in ${folder}:`, error);
+      failed = true;
+    }
+  }
+}
 
 class ChildProcessManagerRED {
 
-  #workers = [];
-  #child_process = [];
+  // One record for each project: id -> { process, state, lastError, retryCount, ... }
+  // state: stopped, starting, running, stopping, failed
+  #workers = new Map();
   #initStartupProjectWindow = true;
-
-  // Restart back-off config
-  #MAX_RETRIES = 5;
-  #BASE_DELAY_MS = 2000;
-
-  constructor() { }
 
   disableStartupWindow() {
     this.#initStartupProjectWindow = false;
   }
 
-  // inicia todos os workers
   async startAll() {
-    const settings_read = await Settings_file.getFile();
-    settings_read.projects.forEach(element => {
-      if (element.autoStart === true) {
-        this.#startWorkerNoderRED(element, element.id, element.name);
-      }
-    });
+    const { projects } = await Settings_file.getFile();
+    await Promise.all(projects.filter(project => project.autoStart === true).map(project => this.starWorker(project.id)));
   }
 
-  // para todos os workers
   async stopAll() {
-    this.#child_process.forEach(element => {
-      this.#stopWorkerNodeRed(element.id);
+    await Promise.all([...this.#workers.keys()].map(id => this.stopWorker(id)));
+  }
+
+  // start, stop and restart return { status, message }. A start ends when Node-RED runs or fails.
+  starWorker(id) {
+    return this.#change(id, worker => this.#start(worker, true));
+  }
+
+  stopWorker(id) {
+    return this.#change(id, worker => this.#stop(worker));
+  }
+
+  restartWorker(id) {
+    return this.#change(id, async worker => {
+      await this.#stop(worker);
+      return this.#start(worker, true);
     });
   }
 
-  async starWorker(iID, iName) {
-    const settings_file = await Settings_file.getFile();
-    const settings_read = settings_file.projects;
-
-    const checkForkExiste = this.#child_process.find(item => item.id == iID);
-    const ProjectExist = settings_read.find(item => item.id == iID);
-
-    if (ProjectExist !== undefined && checkForkExiste === undefined) {
-      this.#startWorkerNoderRED(ProjectExist, ProjectExist.id, ProjectExist.name);
+  // Changes to one project run one at a time, so it never has two processes.
+  async #change(id, fn) {
+    if (!this.#workers.has(id)) {
+      this.#workers.set(id, { id, process: null, state: 'stopped', lastError: null, retryCount: 0, pid: null, metrics: {}, queue: Promise.resolve() });
     }
-  }
-
-  async stopWorker(iID, iName) {
-    const checkForkExiste = this.#child_process.find(item => item.id == iID);
-    if (checkForkExiste !== undefined) {
-      await this.#stopWorkerNodeRed(iID, iName);
-    }
-  }
-
-  async restartWorker(iID, iName) {
-    const checkForkExiste = this.#child_process.find(item => item.id == iID);
-    if (checkForkExiste !== undefined) {
-      await this.#stopWorkerNodeRed(iID, iName);
-    }
-    await this.starWorker(iID, iName);
-  }
-
-  // Iniciar worker Node-RED passando settings file
-  async #startWorkerNoderRED(iProject, iID, iName) {
+    const worker = this.#workers.get(id);
+    const run = worker.queue.then(() => fn(worker));
+    worker.queue = run.catch(() => { });
     try {
-      Logger.info(`start fork Node-RED: ${iName} - ${iID}`);
-      await prepareGit(iProject);
+      // Wait for Node-RED outside the queue: a stop must be possible during the start.
+      const { started } = await run ?? {};
+      return await started ?? { status: true };
+    } catch (error) {
+      Logger.error(`Could not start project ${id}: ${error}`);
+      Object.assign(worker, { state: 'failed', lastError: error.message });
+      return { status: false, message: error.message };
+    }
+  }
 
-      const parametros = {
-        name: iName,
-        execPath: app.getPath('exe'),
-        settings: iProject,
-        id: iID
-      };
+  async #start(worker, byUser) {
+    clearTimeout(worker.retryTimer);
+    if (byUser) worker.retryCount = 0;
+    if (worker.process) return { started: worker.started };
 
+    const { projects } = await Settings_file.getFile();
+    const project = projects.find(item => item.id === worker.id);
+    if (!project) {
+      worker.state = 'stopped';
+      return { started: { status: false, message: 'Project not found.' } };
+    }
+    if (!byUser && project.autoRestart === false) return; // The user changed it during the delay.
+    worker.name = project.name;
 
+    Logger.info(`start fork Node-RED: ${project.name} - ${project.id}`);
+    await prepareGit(project);
+    const logs = path.join(project.settings.userDir, 'logs');
+    await Settings_file.Createfolder(logs);
 
-      const childPath = path.resolve(__dirname, './NodeRedServerChildProcess.js');
+    const parametros = { name: project.name, execPath: app.getPath('exe'), settings: project, id: project.id };
+    const child = fork(path.join(import.meta.dirname, 'NodeRedServerChildProcess.js'), [JSON.stringify(parametros)], {
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+      env: { ...process.env, NODE_USE_SYSTEM_CA: '1' } // Nodes also trust the CAs of the operating system.
+    });
 
-      const child = fork(childPath, [JSON.stringify(parametros)], {
-        stdio: ['pipe', 'pipe', 'pipe', 'ipc']
-      });
+    for (const stream of [child.stdout, child.stderr]) {
+      writeLog(stream, logs).catch(error => Logger.error(`${project.name}: could not read the output:`, error));
+    }
 
-      const now = new Date();
-      const pad = (n) => n.toString().padStart(2, '0');
-      const day = pad(now.getDate());
-      const month = pad(now.getMonth() + 1);
-      const year = now.getFullYear();
+    const started = Promise.withResolvers();
+    const ended = Promise.withResolvers();
+    let runningSince = Infinity;
+    let failure;
 
-      const NodeRedPathCreate = path.join(iProject.settings.userDir, `logs`);
-      const NodeRedPath = path.join(iProject.settings.userDir, 'logs', `${year}${month}${day}_log_nodered.txt`);
+    // During a retry, lastError still shows why the last start failed.
+    Object.assign(worker, { process: child, state: 'starting', started: started.promise, ended: ended.promise });
+    if (byUser) worker.lastError = null;
 
-      await Settings_file.Createfolder(NodeRedPathCreate);
+    child.on('message', (msg) => {
+      if (worker.process !== child) return;
+      if (msg?.cmd === 'metrics') {
+        worker.metrics = msg;
+      } else if (msg?.cmd === 'failed') {
+        // The worker waits for this kill, so its message always arrives before its exit.
+        failure = msg.message;
+        child.kill('SIGKILL');
+      } else if (msg?.cmd === 'started' && worker.state === 'starting') {
+        runningSince = performance.now();
+        Object.assign(worker, { state: 'running', lastError: null, pid: child.pid });
+        started.resolve({ status: true });
+        this.#openStartupWindow(project.id).catch(error => Logger.error(`Could not open the startup window: ${error}`));
+      }
+    });
 
-      const logFile = fs.createWriteStream(NodeRedPath, { flags: 'a' });
-      child.stdout.pipe(logFile);
-      child.stderr.pipe(logFile);
-
-      child.on('message', (msg) => {
-        this.#setMessageFork(msg);
-      });
-
-      child.on('exit', (code, signal) => {
-        Logger.info(`Exit fork Node-RED: ${iName} - ${iID} with code ${code} and signal ${signal}`);
-        
-        const entry = this.#child_process.find(e => e.id === iID);
-        if (!entry) {
-          return;
-        }
-
-        entry.child_process = null;
-        entry.pid = null;
-        entry.rssBytes = null;
-        entry.cpuPercent = null;
-
-        if (iProject.autoRestart === false) {
-          Logger.error(`Exit fork Node-RED: ${iName} - ${iID} with code ${code} and signal ${signal}. autoRestart is disabled. Stopping project.`);
-          this.#deleteForkLsit(iName);
-          return;
-        }
-
-        if (entry.retryCount >= this.#MAX_RETRIES) {
-          Logger.error(`${iName}: max retries (${this.#MAX_RETRIES}) reached — giving up. Fix the project config and start it manually.`);
-          this.#deleteForkLsit(iName);
-          return;
-        }
-
-        const delay = Math.min(this.#BASE_DELAY_MS * 2 ** entry.retryCount, 60_000);
-        entry.retryCount++;
-
-        Logger.info(`${iName}: restarting in ${delay}ms (attempt ${entry.retryCount}/${this.#MAX_RETRIES})`);
-        entry.retryTimer = setTimeout(() => {
-          entry.retryTimer = null;
-          this.#startWorkerNoderRED(iProject, iID, iName);
-        }, delay);
-      });
-
-      child.on('error', (err) => {
-        Logger.error(`Error fork Node-RED: ${iName} - ${iID}. ${err}`);
-      });
-
-      const existingEntry = this.#child_process.find(e => e.id === iID);
-      if (existingEntry) {
-        existingEntry.child_process = child;
-        existingEntry.pid = null;
-        existingEntry.rssBytes = null;
-        existingEntry.cpuPercent = null;
-        existingEntry.diskReadBytesPerSec = null;
-        existingEntry.diskWriteBytesPerSec = null;
+    const end = (reason) => {
+      if (worker.process !== child) return;
+      Object.assign(worker, { process: null, pid: null, metrics: {} });
+      if (worker.state === 'stopping') {
+        Logger.info(`Stopped Node-RED: ${project.name}`);
+        worker.state = 'stopped';
+        started.resolve({ status: false, message: 'The project was stopped before it started.' });
       } else {
-        this.#child_process.push({
-          child_process: child,
-          id: iID,
-          name: iName,
-          pid: null,
-          rssBytes: null,
-          cpuPercent: null,
-          diskReadBytesPerSec: null,
-          diskWriteBytesPerSec: null,
-          retryCount: 0,
-          retryTimer: null
-        });
+        Object.assign(worker, { state: 'failed', lastError: failure ?? reason });
+        Logger.error(`${project.name} failed: ${worker.lastError}`);
+        started.resolve({ status: false, message: worker.lastError });
+        if (performance.now() - runningSince >= GOOD_OPERATION_MS) worker.retryCount = 0;
+        this.#retry(worker, project);
       }
-
-    } catch (err) {
-      Logger.error(`error fork Node-RED: ${iName} - ${iID}. ${err}`);
-    }
-  }
-
-  // pega mensagem de volta do fork para setar pid
-  async #setMessageFork(iMsg) {
-    let payload;
-    try {
-      payload = JSON.parse(iMsg);
-    } catch (err) {
-      Logger.error(`Invalid fork message (not JSON): ${iMsg}`);
-      return;
-    }
-
-    // atualiza pid no array
-    this.#child_process.forEach((element) => {
-      if (element.name == payload.name) {
-        if (payload.pid !== undefined) {
-          element.pid = payload.pid;
-        }
-        if (payload.rssBytes !== undefined) {
-          element.rssBytes = payload.rssBytes;
-        }
-        if (payload.cpuPercent !== undefined) {
-          element.cpuPercent = payload.cpuPercent;
-        }
-        if (payload.diskReadBytesPerSec !== undefined) {
-          element.diskReadBytesPerSec = payload.diskReadBytesPerSec;
-        }
-        if (payload.diskWriteBytesPerSec !== undefined) {
-          element.diskWriteBytesPerSec = payload.diskWriteBytesPerSec;
-        }
-        // Reset back-off counter on a successful start
-        if (payload.cmd === 'started') {
-          element.retryCount = 0;
-        }
-      }
+      ended.resolve();
+    };
+    child.once('exit', (code, signal) => end(`Node-RED stopped unexpectedly (${signal ?? `exit code ${code}`}).`));
+    child.on('error', (error) => {
+      Logger.error(`Error fork Node-RED: ${project.name} - ${project.id}. ${error}`);
+      if (!child.pid) end(error.message); // It did not start, so there is no exit event.
     });
 
-    if (payload.cmd === 'metrics') {
+    return { started: started.promise };
+  }
+
+  #retry(worker, project) {
+    if (project.autoRestart === false) return;
+    if (worker.retryCount >= MAX_RETRIES) {
+      Logger.error(`${project.name}: max retries (${MAX_RETRIES}) reached — giving up. Fix the project config and start it manually.`);
       return;
     }
+    const delay = Math.min(BASE_DELAY_MS * 2 ** worker.retryCount, 60_000);
+    worker.retryCount++;
+    Logger.info(`${project.name}: restarting in ${delay}ms (attempt ${worker.retryCount}/${MAX_RETRIES})`);
+    worker.retryTimer = setTimeout(() => this.#change(worker.id, () => worker.state === 'failed' && this.#start(worker, false)), delay);
+  }
 
-    const settings_read = await Settings_file.getFile();
+  async #stop(worker) {
+    clearTimeout(worker.retryTimer);
+    const child = worker.process;
+    if (child) {
+      Logger.info(`Stop fork Node-RED: ${worker.name} - ${worker.id}`);
+      worker.state = 'stopping';
+      const limit = setTimeout(() => {
+        Logger.error(`${worker.name}: no stop in 10 seconds. The app ends the process.`);
+        child.kill('SIGKILL');
+      }, STOP_LIMIT_MS);
+      child.send({ cmd: 'stop' });
+      await worker.ended;
+      clearTimeout(limit);
+    }
+    Object.assign(worker, { state: 'stopped', lastError: null });
+  }
 
-    // Open init screen 
-    if (settings_read.app.startupProjectWindow.enabled &&
-      settings_read.app.startupProjectWindow.id === payload.id &&
-      this.#initStartupProjectWindow) {
-
-      ElectronWindow.BrowserWindowURL(settings_read.app.startupProjectWindow.url, settings_read.app.startupProjectWindow.fullscreen);
+  async #openStartupWindow(id) {
+    const { startupProjectWindow } = (await Settings_file.getFile()).app;
+    if (this.#initStartupProjectWindow && startupProjectWindow.enabled && startupProjectWindow.id === id) {
       this.#initStartupProjectWindow = false;
+      ElectronWindow.BrowserWindowURL(startupProjectWindow.url, startupProjectWindow.fullscreen);
     }
   }
 
-  async #stopWorkerNodeRed(iID, iName) {
-    Logger.info(`Stop fork Node-RED: ${iName} - ${iID}`);
-
-    const idx = this.#child_process.findIndex(el => el.id == iID);
-    if (idx === -1) return;
-
-    const element = this.#child_process[idx];
-
-    if (element.retryTimer) {
-      clearTimeout(element.retryTimer);
-      element.retryTimer = null;
-    }
-
-    if (element.child_process) {
-      const child = element.child_process;
-      child.removeAllListeners('exit');
-      
-      return new Promise((resolve) => {
-        child.once('exit', () => {
-          const idx2 = this.#child_process.findIndex(el => el.id == iID);
-          if (idx2 !== -1) {
-            this.#child_process.splice(idx2, 1);
-          }
-          resolve();
-        });
-        child.kill();
-      });
-    } else {
-      this.#child_process.splice(idx, 1);
-    }
-  }
-
-  async #deleteForkLsit(iName) {
-    let index = 0;
-    let index_delete = -1;
-    this.#child_process.forEach(async (element) => {
-      if (element.name == iName) {
-        index_delete = index;
-        // Cancel any pending back-off timer before removing
-        if (element.retryTimer) {
-          clearTimeout(element.retryTimer);
-          element.retryTimer = null;
-        }
-        this.#child_process.splice(index_delete, 1);
-      }
-      index++;
-    });
-  }
-
+  // Projects that are stopped are not in the list.
   async getStatus() {
-    const payload = [];
-    this.#child_process.forEach(element => {
-      payload.push({
-        id: element.id,
-        name: element.name,
-        pid: element.pid,
-        rssBytes: element.rssBytes,
-        cpuPercent: element.cpuPercent,
-        diskReadBytesPerSec: element.diskReadBytesPerSec,
-        diskWriteBytesPerSec: element.diskWriteBytesPerSec
-      });
-    });
-    return payload;
+    return [...this.#workers.values()].filter(worker => worker.state !== 'stopped').map(worker => ({
+      id: worker.id,
+      name: worker.name,
+      pid: worker.pid,
+      rssBytes: worker.metrics.rssBytes ?? null,
+      cpuPercent: worker.metrics.cpuPercent ?? null,
+      diskReadBytesPerSec: worker.metrics.diskReadBytesPerSec ?? null,
+      diskWriteBytesPerSec: worker.metrics.diskWriteBytesPerSec ?? null,
+      state: worker.state,
+      lastError: worker.lastError
+    }));
   }
 }
 

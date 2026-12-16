@@ -23,8 +23,8 @@ class Logger {
     }
 
 
-    error(message) {
-        console.error(`${this.#getTimestamp()} - [error] ${message}`);
+    error(...messages) {
+        console.error(`${this.#getTimestamp()} - [error]`, ...messages);
     }
 }
 

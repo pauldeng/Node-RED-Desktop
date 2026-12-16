@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import Settings, { saveRelativePaths } from './Settings_file.js';
+import { isWebUrl } from './electron/ElectronWindow.js';
 import Workers from './childProcess/ChildProcessManagerRED.js';
 import Logger from './Logger.js';
 
@@ -51,8 +52,6 @@ export function ownFolder(name, others) {
   if (others.some(other => key(other.name).startsWith(key(name)))) throw new Error(`A different project also uses the folder: ${name}`);
   return path.join(nodeDir, name);
 }
-
-export const isWebUrl = url => /^https?:\/\//i.test(url);
 
 export const isIn = (folder, item) => {
   const relative = path.relative(folder, item);
@@ -272,7 +271,8 @@ class ProjectTransfer {
         const matches = selected.flatMap(p => current.projects.filter(q => q.id === p.id || equalName(q.name, p.name)));
         if (new Set(matches.map(p => p.id)).size !== matches.length) throw new Error('Multiple imported projects conflict with the same current project.');
         const running = await Workers.getStatus();
-        if (matches.some(p => running.some(w => w.id === p.id))) throw new Error('Stop the projects being replaced before importing.');
+        if (matches.some(p => running.some(w => w.id === p.id && w.state !== 'failed'))) throw new Error('Stop the projects being replaced before importing.');
+        for (const p of matches) await Workers.stopWorker(p.id); // A failed project must not try again during the import.
         const others = current.projects.filter(p => !matches.includes(p));
         for (const p of selected) {
           const target = ownFolder(p.name, others);

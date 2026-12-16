@@ -1,13 +1,19 @@
 // tray.mjs (ou tray.js se "type": "module" no package.json)
-import { app, nativeImage, Tray, Menu, BrowserWindow, screen } from "electron";
+import { app, nativeImage, nativeTheme, Tray, Menu, BrowserWindow, screen } from "electron";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import Settings_file from "../Settings_file.js";
+import ElectronWindow from "./ElectronWindow.js";
+import Logger from "../Logger.js";
 
 export default async function () {
     Menu.setApplicationMenu(null);
-    const top = {}; // prevent gc to keep windows
+    app.on("window-all-closed", () => {}); // the app and its flows continue in the tray
+    // On these signals, Electron closes the windows but does not quit if "window-all-closed" has a handler.
+    for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => app.quit());
+    const top = {}; // prevent gc to keep the tray icon
     let mainWindow = null;
 
     // __dirname replacement para ESM
@@ -53,11 +59,6 @@ export default async function () {
 
         top.tray.setToolTip(tooltip);
         top.tray.setContextMenu(menu);
-
-        top.icons = new BrowserWindow({
-            show: false,
-            webPreferences: { offscreen: true },
-        });
     };
 
     if (app.isReady()) {
@@ -76,72 +77,59 @@ export default async function () {
         return `${pathToFileURL(indexPath).href}#/${iPage}`;
     }
 
-    function getTrayWindowPosition() {
-        const cursorPoint = screen.getCursorScreenPoint();
-        const display = screen.getDisplayNearestPoint(cursorPoint) || screen.getPrimaryDisplay();
-        const workArea = display.workArea;
-        const winWidth = 700;
-        const winHeight = 600;
+    // The size and position at the last close. This belongs to the PC, so it is not in settings.json.
+    const placeFile = path.join(app.getPath("userData"), "manager-window.json");
 
-        const isLinux = process.platform === "linux";
+    function readPlace() {
+        let saved = null;
+        try {
+            saved = JSON.parse(fs.readFileSync(placeFile, "utf8"));
+        } catch { /* first use */ }
 
-        let x;
-        let y;
-
-        if (isLinux) {
-            x = workArea.x;
-            y = workArea.y;
-        } else {
-            // Windows: Glued to bottom-right corner of workArea
-            x = workArea.x + workArea.width - winWidth;
-            y = workArea.y + workArea.height - winHeight;
-        }
-
-        // Clamp to screen workArea boundaries
-        x = Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - winWidth));
-        y = Math.max(workArea.y, Math.min(y, workArea.y + workArea.height - winHeight));
-
-        return { x: Math.round(x), y: Math.round(y), winWidth, winHeight };
+        // Keep the window on a screen, because the screens can change. The default is the bottom right corner.
+        const display = saved ? screen.getDisplayMatching(saved) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        const area = display.workArea;
+        const width = Math.min(saved?.width ?? 700, area.width);
+        const height = Math.min(saved?.height ?? 600, area.height);
+        return {
+            x: Math.max(area.x, Math.min(saved?.x ?? Infinity, area.x + area.width - width)),
+            y: Math.max(area.y, Math.min(saved?.y ?? Infinity, area.y + area.height - height)),
+            width,
+            height,
+            maximized: saved ? saved.maximized : process.platform === "linux",
+        };
     }
 
-    function openWindow(iPage) {
+    function savePlace(win) {
+        try {
+            const maximized = win.isMaximized();
+            const bounds = maximized ? win.getNormalBounds() : win.getBounds();
+            fs.writeFileSync(placeFile, JSON.stringify({ ...bounds, maximized }));
+        } catch (error) {
+            Logger.error(`Could not save ${placeFile}: ${error}`);
+        }
+    }
+
+    async function openWindow(iPage) {
         const targetUrl = buildRendererUrl(iPage);
-        const isLinux = process.platform === "linux";
-        const { x, y, winWidth, winHeight } = getTrayWindowPosition();
+        const theme = (await Settings_file.getFile().catch(() => null))?.app.theme;
+        const light = theme === "light" || (theme === "system" && !nativeTheme.shouldUseDarkColors);
 
-        const displayWindow = (win) => {
-            if (!win || win.isDestroyed()) return;
-            if (isLinux) {
-                win.maximize();
-            } else {
-                win.setBounds({ x, y, width: winWidth, height: winHeight });
-            }
-            win.show();
-            win.focus();
-        };
-
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            if (mainWindow.isMinimized()) {
-                mainWindow.restore();
-            }
-
-            if (mainWindow.webContents.getURL() !== targetUrl) {
-                mainWindow.loadURL(targetUrl);
-            }
-
-            displayWindow(mainWindow);
+        if (mainWindow) {
+            if (mainWindow.webContents.getURL() !== targetUrl) mainWindow.loadURL(targetUrl);
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
             return;
         }
 
-        mainWindow = new BrowserWindow({
-            width: winWidth,
-            height: winHeight,
-            x: isLinux ? undefined : x,
-            y: isLinux ? undefined : y,
-            frame: true,
+        const { maximized, ...bounds } = readPlace();
+        const win = mainWindow = new BrowserWindow({
+            ...bounds,
             // Windows: the tab row of the page is the title bar. The page gives its colour.
             ...(process.platform === "win32" && { titleBarStyle: "hidden", titleBarOverlay: { color: "#212121", symbolColor: "#FFFFFF", height: 36 } }),
             show: false,
+            backgroundColor: light ? "#FFFFFF" : "#121212",
             webPreferences: {
                 nodeIntegration: false,
                 contextIsolation: true,
@@ -149,33 +137,31 @@ export default async function () {
             },
         });
 
-        mainWindow.webContents.on("did-change-theme-color", (event, color) => {
+        win.webContents.on("did-change-theme-color", (event, color) => {
             if (process.platform !== "win32" || !color) return;
-            mainWindow.setTitleBarOverlay({ color, symbolColor: parseInt(color.slice(1, 3), 16) < 128 ? "#FFFFFF" : "#000000" });
+            win.setTitleBarOverlay({ color, symbolColor: parseInt(color.slice(1, 3), 16) < 128 ? "#FFFFFF" : "#000000" });
         });
 
-        mainWindow.on("closed", () => {
+        ElectronWindow.warnBeforeUnload(win);
+        win.on("close", () => savePlace(win));
+        win.on("closed", () => {
+            clearTimeout(showTimer);
             mainWindow = null;
         });
 
-        mainWindow.loadURL(targetUrl);
+        let shown = false;
+        const showWindow = () => {
+            if (shown) return;
+            shown = true;
+            if (maximized) win.maximize();
+            win.show();
+            win.focus();
+        };
+        win.once("ready-to-show", showWindow);
+        // ready-to-show does not always come on Linux.
+        win.webContents.once("did-finish-load", showWindow);
+        const showTimer = setTimeout(showWindow, 3000);
 
-        mainWindow.once("ready-to-show", () => {
-            displayWindow(mainWindow);
-        });
-
-        // Fallback for Linux Wayland/X11 if ready-to-show doesn't fire
-        mainWindow.webContents.once("did-finish-load", () => {
-            if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-                displayWindow(mainWindow);
-            }
-        });
-
-        // Fallback timeout
-        setTimeout(() => {
-            if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-                displayWindow(mainWindow);
-            }
-        }, 300);
+        win.loadURL(targetUrl);
     }
 }

@@ -33,12 +33,7 @@ export default function (started) {
     }
 
     // 2. Se clicado apenas no .exe (sem parâmetros de projeto):
-    // Filtra janelas de usuário reais (exclui janelas destruídas e offscreen como top.icons)
-    const userWindows = BrowserWindow.getAllWindows().filter(win => {
-      if (!win || win.isDestroyed()) return false;
-      const isOffscreen = win.webContents?.isOffscreen?.() ?? false;
-      return !isOffscreen;
-    });
+    const userWindows = BrowserWindow.getAllWindows();
 
     if (userWindows.length > 0) {
       // Já existe uma janela aberta: restaura e foca

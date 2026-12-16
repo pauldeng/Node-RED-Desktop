@@ -66,14 +66,14 @@ test('an old project with a name that is now refused still saves and starts', as
   assert.equal(await app.message(), 'Project saved successfully');
   assert.equal(app.readSettings().projects[0].description, 'still works');
 
-  await app.click('tbody .v-checkbox input');
+  await app.click('tbody .v-checkbox-btn input');
   await app.click('.v-btn', 'start');
   await until('Node-RED starts', async () => (await fetch(`http://127.0.0.1:${port}/red/admin/settings`)).ok);
 });
 
 const lan = Object.values(os.networkInterfaces()).flat().find(item => item.family === 'IPv4' && !item.internal).address;
 const answers = (host, port) => fetch(`http://${host}:${port}/red/admin/settings`).then(response => response.ok, () => false);
-const start = app => app.click('tbody .v-checkbox input').then(() => app.click('.v-btn', 'start'));
+const start = app => app.click('tbody .v-checkbox-btn input').then(() => app.click('.v-btn', 'start'));
 const openEditor = async (app, name) => {
   await app.click('.name-chip', name);
   await app.click('.v-tab', 'info');

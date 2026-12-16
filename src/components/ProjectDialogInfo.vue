@@ -5,13 +5,13 @@
     <div class="metric-grid">
       <!-- Status card -->
       <div class="metric-card">
-        <div class="metric-value status-text" :style="{ color: projectsStatus.color }">{{ projectsStatus.text }}</div>
+        <div class="metric-value status-text" :class="`text-${projectsStatus.color}`">{{ projectsStatus.text }}</div>
         <div class="metric-label" v-if="projectsStatus.pid">PID {{ projectsStatus.pid }}</div>
         <div class="metric-label" v-else>—</div>
       </div>
       <!-- RAM -->
       <div class="metric-card">
-        <div class="metric-value">{{ formatRam(projectsStatus.ramBytes) }}</div>
+        <div class="metric-value">{{ formatRam(projectsStatus.rssBytes) }}</div>
         <div class="metric-label">RAM</div>
       </div>
       <!-- CPU -->
@@ -19,17 +19,11 @@
         <div class="metric-value">{{ formatCpu(projectsStatus.cpuPercent) }}</div>
         <div class="metric-label">CPU</div>
       </div>
-      <!-- Disk Read -->
-      <div class="metric-card">
-        <div class="metric-value">{{ formatRate(projectsStatus.diskReadBytesPerSec) }}</div>
-        <div class="metric-label">Disk Read</div>
-      </div>
-      <!-- Disk Write -->
-      <div class="metric-card">
-        <div class="metric-value">{{ formatRate(projectsStatus.diskWriteBytesPerSec) }}</div>
-        <div class="metric-label">Disk Write</div>
-      </div>
     </div>
+
+    <v-alert v-if="projectsStatus.lastError" type="error" variant="tonal" density="compact" class="mt-3">
+      {{ projectsStatus.lastError }}
+    </v-alert>
 
     <v-divider class="my-4" />
 
@@ -173,11 +167,6 @@ function formatCpu(percent) {
   return `${percent.toFixed(1)}%`;
 }
 
-function formatRate(bytesPerSec) {
-  if (bytesPerSec == null || Number.isNaN(bytesPerSec)) return "-";
-  const mb = bytesPerSec / 1024 / 1024;
-  return `${mb.toFixed(1)} MB/s`;
-}
 </script>
 
 <style scoped>
@@ -189,14 +178,8 @@ function formatRate(bytesPerSec) {
 /* ── Metric grid ── */
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-}
-
-@media (max-width: 600px) {
-  .metric-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 .metric-card {
@@ -205,8 +188,8 @@ function formatRate(bytesPerSec) {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.2);
   border-radius: 10px;
   padding: 10px 8px;
   text-align: center;

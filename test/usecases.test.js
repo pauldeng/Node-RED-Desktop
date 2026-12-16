@@ -40,8 +40,7 @@ test('a new project gets a free port, a theme, and its own folder for relative f
     { id: 'out', z: 'tab', type: 'file', filename: 'result.txt', filenameType: 'str', appendNewline: false, overwriteFile: 'true', wires: [[]] }
   ]));
   await until('the list shows it', async () => await app.read(`document.querySelectorAll('.name-chip').length`) === 2);
-  await app.click('tbody tr:nth-child(2) .v-checkbox input');
-  await app.click('.v-btn', 'start');
+  await app.click('.row-actions .v-btn', 'start'); // the last row
   await until('the flow writes the file', () => fs.readFileSync(path.join(folder, 'result.txt'), 'utf8') === 'hello');
 
   await app.click('.name-chip', saved.name);

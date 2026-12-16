@@ -109,18 +109,17 @@ start().catch((error) => {
 });
 
 // eventos
+let quitting = false;
 let quitReady = false;
-app.on("before-quit", (event) => {
+// Not before-quit: the user can still cancel the quit then.
+app.on("will-quit", (event) => {
   if (quitReady) return;
   event.preventDefault();
-  if (app.isQuittingTransfers) return;
-  app.isQuittingTransfers = true;
-  ProjectTransfer.shutdown().finally(() => {
+  if (quitting) return;
+  quitting = true;
+  // If the app ends without this event, each worker stops when its connection closes.
+  Promise.allSettled([ProjectTransfer.shutdown(), ChildProcessManagerRED.stopAll()]).then(() => {
     quitReady = true;
-    app.quit();
+    setImmediate(() => app.quit()); // Electron ignores app.quit() while it still handles will-quit.
   });
-});
-
-process.on("exit", () => {
-  ChildProcessManagerRED.stopAll();
 });

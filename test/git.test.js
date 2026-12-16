@@ -52,8 +52,7 @@ async function openGitFolder(app, folder) {
 const messageGone = app => until('the message closes', async () => !await app.read(`document.querySelector('.v-snackbar__content')`));
 const startFirst = async app => {
   await until('the list shows it', async () => await app.read(`document.querySelectorAll('.name-chip').length`) === app.readSettings().projects.length);
-  await app.click('tbody .v-checkbox input');
-  await app.click('.v-btn', 'start');
+  await app.click('.row-actions .v-btn', 'start');
 };
 
 test('a cloned Git folder opens with its original key, Deploy saves in it, and a delete keeps it', async t => {
@@ -167,7 +166,7 @@ test('a project that uses Git does not start without Git or without its names in
   app.env.PATH = PATH;
   await app.openManager();
   await startFirst(app);
-  await until('the error', () => app.log.includes('Git is not installed'));
+  assert.match(await app.message(), /Git is not installed/);
   await app.click('.v-btn', 'new project');
   await app.screenshot('git-6-not-installed');
   await app.quit();
@@ -175,11 +174,11 @@ test('a project that uses Git does not start without Git or without its names in
   await app.start();
   await app.openManager();
   await startFirst(app);
-  await until('the error', () => app.log.includes('must contain the names of the flow file'));
+  assert.match(await app.message(), /must contain the names of the flow file/);
   assert.equal(await fetch(`http://127.0.0.1:${port}/`).catch(() => 'stopped'), 'stopped');
 
   fs.writeFileSync(path.join(folder, 'package.json'), indent({ 'node-red': { settings: { flowFile: 'flows.json', credentialsFile: 'flows_cred.json' } } }));
-  await app.click('.v-btn', 'start');
+  await app.click('.row-actions .v-btn', 'start');
   await until('the flows load', async () => (await (await fetch(`http://127.0.0.1:${port}/red/admin/flows`)).json())[0]?.label === 'From Git');
   assert.equal(fs.realpathSync(path.join(app.data, 'Demo/projects/flows')), folder);
 });

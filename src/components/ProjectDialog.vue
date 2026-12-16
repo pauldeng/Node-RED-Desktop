@@ -1,6 +1,7 @@
 <template>
   <v-dialog
-    v-model:model-value="visible"
+    :model-value="visible"
+    @update:model-value="requestClose"
     :width="dialogWidth"
     :max-width="dialogMaxWidth"
     content-class="project-dialog-overlay-content"
@@ -9,7 +10,7 @@
       <v-toolbar flat density="compact">
         <v-toolbar-title>{{ dialogTitle }}</v-toolbar-title>
         <v-spacer />
-        <v-btn icon @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
+        <v-btn icon @click="requestClose"><v-icon>mdi-close</v-icon></v-btn>
       </v-toolbar>
 
       <div v-if="submitType === 'update'" class="panel-tabs-wrapper">
@@ -17,7 +18,7 @@
           <v-tab value="settings">SETTINGS</v-tab>
           <v-tab value="info">INFO</v-tab>
           <v-tab value="log">LOG</v-tab>
-          <v-tab v-if="isProjectRunning" value="editor">EDITOR</v-tab>
+          <v-tab v-if="isProjectRunning || editorUrl !== null" value="editor">EDITOR</v-tab>
           <v-tab v-if="isProjectRunning" value="dashboard">DASHBOARD</v-tab>
         </v-tabs>
       </div>
@@ -35,6 +36,14 @@
             'project-dialog-panel-host--fill': activePanel === 'log' || activePanel === 'editor' || activePanel === 'dashboard'
           }"
         >
+          <!-- Only hidden on the other tabs: if it is removed, the flow changes in it are lost. -->
+          <ProjectDialogPreviewPanel
+            v-if="editorUrl !== null"
+            v-show="activePanel === 'editor'"
+            panel-type="editor"
+            :url="editorUrl"
+          />
+
           <ProjectDialogLog
             v-if="activePanel === 'log'"
             ref="projectDialogLogRef"
@@ -47,22 +56,22 @@
           />
 
           <ProjectDialogPreviewPanel
-            v-else-if="(activePanel === 'editor' || activePanel === 'dashboard') && isProjectRunning"
-            :panel-type="activePanel"
-            :url="activePanel === 'editor' ? local.UrlAdmin : local.UrlDashboard"
+            v-else-if="activePanel === 'dashboard' && isProjectRunning"
+            panel-type="dashboard"
+            :url="local.UrlDashboard"
           />
 
           <ProjectDialogInfo
             v-else-if="activePanel === 'info'"
-            :projects-status="local.projectsStatus || getStatusData(local.name, null)"
+            :projects-status="local.projectsStatus || workerStatus([])"
             :submit-label="submitLabel"
             @open-action="onButtonOpenEditor"
-            @confirm-delete="confirmDelete(local)"
+            @confirm-delete="emit('delete')"
             @open-shortcut="shortcutDialog = true"
           />
 
           <ProjectDialogSettings
-            v-else
+            v-else-if="activePanel === 'settings'"
             :local="local"
             :errors="errors"
             :submit-type="submitType"
@@ -82,36 +91,36 @@
 
       <v-card-actions v-if="!isPreviewPanel" class="project-dialog-actions">
         <v-spacer />
-        <v-btn variant="text" color="grey" @click="onClose">Cancel</v-btn>
+        <v-btn variant="text" color="grey" @click="requestClose">Cancel</v-btn>
         <v-btn color="success" @click="onSave">{{ submitLabel }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="deleteDialog" max-width="420">
+  <v-dialog v-model="closeWarning" max-width="420">
     <v-card>
       <v-card-title class="text-h6">
-        Confirm deletion
+        Close the editor?
       </v-card-title>
 
       <v-card-text>
-        Are you sure you want to delete the project?
-        <strong>{{ selectedToDelete?.name }}</strong>?
+        Changes that you did not deploy will be lost.
       </v-card-text>
 
       <v-card-actions>
         <v-spacer />
 
-        <v-btn color="grey" @click="deleteDialog = false">
-          Cancel
+        <v-btn color="grey" @click="closeWarning = false">
+          Keep open
         </v-btn>
 
-        <v-btn color="red" @click="confirmDeleteYes">
-          Delete
+        <v-btn color="red" @click="onClose">
+          Close editor
         </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
+
   <ProjectShortcutDialog
     v-model="shortcutDialog"
     :project-name="local.name"
@@ -122,6 +131,7 @@
 <script setup>
 import { reactive, watch, ref, toRaw, onUnmounted, computed } from "vue";
 import { notify } from "@/utils/notify.js";
+import { controlWorker, workerStatus } from "@/utils/worker.js";
 import ProjectDialogSettings from "@/components/ProjectDialogSettings.vue";
 import ProjectDialogInfo from "@/components/ProjectDialogInfo.vue";
 import ProjectDialogLog from "@/components/ProjectDialogLog.vue";
@@ -152,10 +162,13 @@ const isPreviewPanel = computed(
 const dialogWidth = computed(() => (props.submitType === "update" ? "calc(100vw - 32px)" : null));
 const dialogMaxWidth = computed(() => (props.submitType === "update" ? "calc(100vw - 32px)" : 980));
 
-const emit = defineEmits(["update:modelValue", "save"]);
+const emit = defineEmits(["update:modelValue", "delete"]);
 
 const visible = ref(props.modelValue);
 const activePanel = ref("settings");
+// Set at the first use of the EDITOR tab. A copy, because an edit of the URL in the form must not reload the editor.
+const editorUrl = ref(null);
+const closeWarning = ref(false);
 const projectDialogLogRef = ref(null);
 
 const projectLogText = ref("");
@@ -237,12 +250,19 @@ const emptyProject = JSON.stringify(local);
 let statusTimer = null;
 let logTimer = null;
 
+// The main process shows the warning (will-prevent-unload).
+function onBeforeUnload(event) {
+  if (editorUrl.value !== null) event.preventDefault();
+}
+window.addEventListener("beforeunload", onBeforeUnload);
+
 onUnmounted(() => {
+  window.removeEventListener("beforeunload", onBeforeUnload);
   stopStatusPolling();
   stopLogPolling();
 });
 
-watch(() => props.modelValue, (v) => (visible.value = v));
+watch(() => props.modelValue, (v) => v ? (visible.value = true) : onClose());
 watch(() => visible.value, (v) => emit("update:modelValue", v));
 
 watch(
@@ -289,6 +309,7 @@ watch(
 watch(
   () => activePanel.value,
   (panel) => {
+    if (panel === "editor") editorUrl.value ??= local.UrlAdmin;
     if (panel === "log" && visible.value && props.submitType === "update") {
       if (!isLogPinnedToBottom.value) {
         restoreLogScrollPosition();
@@ -305,7 +326,7 @@ watch(
 watch(
   () => isProjectRunning.value,
   (running) => {
-    if (!running && (activePanel.value === "editor" || activePanel.value === "dashboard")) {
+    if (!running && activePanel.value === "dashboard") {
       activePanel.value = "settings";
     }
   }
@@ -491,20 +512,8 @@ async function validate() {
 }
 
 function onButtonOpenEditor(action, fullscreen = false) {
-  if (action === "start_project") {
-    window.api.post("/ctl_project_startWoker", { id: local.id, name: local.name });
-    return;
-  }
-
-  if (action === "stop_project") {
-    window.api.post("/ctl_project_stopWoker", { id: local.id, name: local.name });
-    return;
-  }
-
-  if (action === "restart_project") {
-    window.api.post("/ctl_project_restartWoker", { id: local.id, name: local.name });
-    return;
-  }
+  const worker = action.match(/^(start|stop|restart)_project$/);
+  if (worker) return controlWorker(worker[1], local);
 
   const payload = {
     action,
@@ -514,28 +523,7 @@ function onButtonOpenEditor(action, fullscreen = false) {
   window.api.post("/ctl_project_windows_openEditor", payload);
 }
 
-const deleteDialog = ref(false);
-const selectedToDelete = ref(null);
 const shortcutDialog = ref(false);
-
-function confirmDelete(item) {
-  selectedToDelete.value = item;
-  deleteDialog.value = true;
-}
-
-function confirmDeleteYes() {
-  if (!selectedToDelete.value) return;
-  deleteProject(selectedToDelete.value);
-  deleteDialog.value = false;
-  selectedToDelete.value = null;
-}
-
-async function deleteProject() {
-  const data = { id: local.id, name: local.name };
-  onClose();
-  const result = await window.api.delete("/ctl_project_deleteProject", data);
-  if (!result.status) notify.error(result.message);
-}
 
 async function onSave() {
   const isValidate = await validate();
@@ -561,64 +549,32 @@ async function onSave() {
 
   if (payloadAddProject.status === true) {
     notify.success("Project saved successfully");
-    visible.value = false;
+    requestClose();
   }
 }
 
+function requestClose() {
+  if (editorUrl.value === null) onClose();
+  else closeWarning.value = true;
+}
+
 function onClose() {
-  stopLogPolling();
-  stopStatusPolling();
+  closeWarning.value = false;
+  editorUrl.value = null;
   activePanel.value = "settings";
   visible.value = false;
 }
 
-function getStatusData(iName, iPayload) {
-  if (!iPayload) {
-    return {
-      name: iName,
-      text: "stopped",
-      color: "red",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  if (iPayload.pid == null) {
-    return {
-      name: iName,
-      text: "starting",
-      color: "light-green",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  return {
-    name: iName,
-    text: "running",
-    color: "green",
-    pid: iPayload.pid,
-    ramBytes: iPayload.rssBytes ?? null,
-    cpuPercent: iPayload.cpuPercent ?? null,
-    diskReadBytesPerSec: iPayload.diskReadBytesPerSec ?? null,
-    diskWriteBytesPerSec: iPayload.diskWriteBytesPerSec ?? null
-  };
-}
-
 function startStatusPolling() {
   stopStatusPolling();
-  statusTimer = setInterval(async () => {
-    if (!local.name) return;
-    const payloadStatusProjects = await window.api.get("/ctl_project_getStatus");
-    const resultado = payloadStatusProjects.find((item) => item.name === local.name);
-    local.projectsStatus = getStatusData(local.name, resultado);
-  }, 1000);
+  const refresh = async () => {
+    const { id } = local;
+    if (!id || document.hidden) return;
+    const list = await window.api.get("/ctl_project_getStatus");
+    if (id === local.id) local.projectsStatus = workerStatus(list, id);
+  };
+  refresh();
+  statusTimer = setInterval(refresh, 1000);
 }
 
 function stopStatusPolling() {
@@ -677,7 +633,7 @@ async function restoreLogScrollPosition() {
 function startLogPolling() {
   stopLogPolling();
   logTimer = setInterval(() => {
-    fetchProjectLogs();
+    if (!document.hidden) fetchProjectLogs();
   }, 1500);
 }
 

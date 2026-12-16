@@ -1,4 +1,4 @@
-# A minimal desktop tray for the tests. It clicks the app's icon when it reads a line on stdin.
+# A minimal desktop tray for the tests. On stdin, 'click' clicks the app's icon, and other text selects that item of its menu.
 import sys
 import warnings
 from gi.repository import Gio, GLib
@@ -32,9 +32,16 @@ def get(bus, sender, path, interface, name):
 
 
 def click(channel, condition):
-    if not sys.stdin.readline():
+    label = sys.stdin.readline().strip()
+    if not label:
         loop.quit()
         return False
+    if label != 'click':
+        menu = (item[0], bus.call_sync(*item, 'org.freedesktop.DBus.Properties', 'Get', GLib.Variant('(ss)', ('org.kde.StatusNotifierItem', 'Menu')), None, 0, -1, None)[0], 'com.canonical.dbusmenu')
+        entries = bus.call_sync(*menu, 'GetLayout', GLib.Variant('(iias)', (0, -1, [])), None, 0, -1, None)[1][2]
+        entry = next(id for id, props, _ in entries if props.get('label') == label)
+        bus.call(*menu, 'Event', GLib.Variant('(isvu)', (entry, 'clicked', GLib.Variant('i', 0), 0)), None, 0, -1, None, None)
+        return True
     bus.call(*item, 'org.kde.StatusNotifierItem', 'Activate', GLib.Variant('(ii)', (0, 0)), None, 0, -1, None, None)
     return True
 

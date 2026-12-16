@@ -103,6 +103,8 @@ export class App {
     fs.rmSync(path.join(this.profile, 'DevToolsActivePort'), { force: true });
     this.main = this.launch(...args);
     await until('the app starts', () => this.log.includes('application started') && this.icons > icons);
+    // Keep it: each later launch() writes its own port to this file.
+    this.port = fs.readFileSync(path.join(this.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
   }
 
   // Quits as the desktop does at sign-out.
@@ -121,16 +123,26 @@ export class App {
   async openManager() {
     this.tray.stdin.write('click\n');
     await this.attach('index.html');
-    await this.find('.v-data-table');
+    await this.find('.v-data-table th');
+  }
+
+  // The open pages and frames.
+  async targets() {
+    return (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
+  }
+
+  // Connects to the Node-RED page in a frame of the manager window. `attach('index.html')` goes back.
+  async attachFrame(url) {
+    const offset = await until('the frame', () => this.read(`(() => { const b = [...document.querySelectorAll('iframe')].find(e => e.offsetParent && e.src.includes(${JSON.stringify(url)})).getBoundingClientRect(); return [b.x, b.y]; })()`));
+    await this.attach(url);
+    this.offset = offset;
   }
 
   // Connects to the window whose address contains `url`.
   async attach(url) {
+    this.offset = [0, 0];
     this.page?.close();
-    const target = await until(`window ${url}`, async () => {
-      const port = fs.readFileSync(path.join(this.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
-      return (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(item => item.url.includes(url));
-    });
+    const target = await until(`window ${url}`, async () => (await this.targets()).find(item => item.url.includes(url)));
     const socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
     const waiting = new Map();
@@ -174,6 +186,7 @@ export class App {
           if (b.width && top && (e.contains(top) || top.contains(e))) return [screenX + x, screenY + y].map(Math.round);
         }
       })()`);
+      if (at) at.forEach((_, i) => { at[i] = Math.round(at[i] + this.offset[i]); });
       const still = at && String(at) === before;
       before = String(at);
       return still && at;
@@ -189,6 +202,28 @@ export class App {
     await this.moveTo(await this.find(selector, text));
     this.xdotool('click', button);
     await sleep(150);
+  }
+
+  async drag(from, to) {
+    await this.moveTo(from);
+    this.xdotool('mousedown', 1);
+    await this.moveTo(to);
+    this.xdotool('mouseup', 1);
+    await sleep(150);
+  }
+
+  // Asks the window to close, as its X button does.
+  closeWindow() {
+    const id = this.xdotool('getwindowfocus');
+    execFileSync('python3', ['-c', `
+import ctypes as c
+x = c.CDLL('libX11.so.6'); L = c.c_long
+x.XOpenDisplay.restype = c.c_void_p; x.XInternAtom.restype = L
+d = c.c_void_p(x.XOpenDisplay(None)); atom = lambda name: x.XInternAtom(d, name, 0)
+class Event(c.Structure): _fields_ = [('type', c.c_int), ('serial', L), ('sent', c.c_int), ('display', c.c_void_p), ('window', L), ('message', L), ('format', c.c_int), ('data', L * 5), ('pad', L * 24)]
+e = Event(33, 0, 1, d, ${id}, atom(b'WM_PROTOCOLS'), 32, (L * 5)(atom(b'WM_DELETE_WINDOW')))
+x.XSendEvent(d, L(${id}), 0, L(0), c.byref(e)); x.XSync(d, 0)`], { env: this.env });
+    return sleep(500);
   }
 
   // Clicks a field, removes its text, and types.
