@@ -14,21 +14,23 @@
     "build64linux": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=linux --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(src|test|installer|bin|public|vite\\.config\\.js|package-lock\\.json|\\.git|\\.vscode|\\.gitignore|\\.gitattributes|\\.npmignore|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\""
   },
   "dependencies": {
+    "bcryptjs": "3.0.3",
+    "express": "4.22.3",
     "node-red": "5.0.10"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
-    "@vitejs/plugin-vue": "6.0.10",
-    "electron": "45.2.3",
-    "concurrently": "10.0.7",
+    "@electron/packager": "20.3.1",
+    "@fontsource/roboto": "5.3.1",
+    "@mdi/font": "7.4.47",
+    "@vitejs/plugin-vue": "6.1.1",
+    "concurrently": "10.1.0",
     "cross-env": "10.1.0",
+    "electron": "45.7.0",
     "unplugin-fonts": "2.1.0",
-    "vite": "8.3.6",
-    "wait-on": "9.5.1",
-    "vue": "3.5.45",
-    "vue-router": "4.6.4",
-    "vuetify": "4.3.2",
-    "@fontsource/roboto": "5.3.0",
-    "@mdi/font": "7.4.47"
+    "vite": "8.4.4",
+    "vue": "3.5.47",
+    "vue-router": "5.7.1",
+    "vuetify": "4.4.1",
+    "wait-on": "9.5.1"
   }
 }
