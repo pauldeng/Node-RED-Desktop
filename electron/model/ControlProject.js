@@ -62,6 +62,7 @@ function applyForm(project, form, adminAuth) {
             "httpAdminRoot": next.httpAdminRoot,
             "httpNodeRoot": next.httpNodeRoot,
             "uiPort": uiPort,
+            "uiHost": next.uiHost ?? old.uiHost,
             "editorTheme": {
                 "tours": false,
                 ...old.editorTheme,
@@ -124,7 +125,7 @@ class ControlProject {
                 }
                 ownFolder(iPayload.name, settings.projects);
 
-                settings.projects.push(applyForm({ "name": iPayload.name, id }, iPayload, adminAuth));
+                settings.projects.push(applyForm({ "name": iPayload.name, id, "settings": { "uiHost": "127.0.0.1" } }, iPayload, adminAuth));
             });
 
             if (iPayload.autoStart == true) {

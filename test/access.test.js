@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
-import { App, freePort, project, settings, until } from './app.js';
+import { App, freePort, project, settings, sleep, until } from './app.js';
 
 const messageGone = app => until('the message closes', async () => !await app.read(`document.querySelector('.v-snackbar__content')`));
 const nameField = '.v-dialog form > .v-text-field:first-child input';
@@ -67,4 +70,103 @@ test('an old project with a name that is now refused still saves and starts', as
   await app.click('tbody .v-checkbox input');
   await app.click('.v-btn', 'start');
   await until('Node-RED starts', async () => (await fetch(`http://127.0.0.1:${port}/red/admin/settings`)).ok);
+});
+
+const lan = Object.values(os.networkInterfaces()).flat().find(item => item.family === 'IPv4' && !item.internal).address;
+const answers = (host, port) => fetch(`http://${host}:${port}/red/admin/settings`).then(response => response.ok, () => false);
+const start = app => app.click('tbody .v-checkbox input').then(() => app.click('.v-btn', 'start'));
+const openEditor = async (app, name) => {
+  await app.click('.name-chip', name);
+  await app.click('.v-tab', 'info');
+  await app.click('.v-dialog .v-btn', 'editor local');
+};
+
+// The editor window covers the manager window: bring the manager to the front, as the taskbar does.
+const backToManager = async app => {
+  await app.attach('index.html');
+  app.xdotool('search', '--onlyvisible', '--name', `^${await app.read('document.title')}$`, 'windowraise', 'windowfocus', '--sync');
+};
+
+test('the network can connect to a new project only after the user permits it', async t => {
+  const app = await App.create(t);
+  const port = await freePort();
+  app.writeSettings(settings());
+  await app.start();
+  await app.openManager();
+
+  await app.click('.v-btn', 'new project');
+  await app.type('.v-dialog input[type=number]', String(port));
+  assert.equal(await app.read(`document.querySelector('.v-switch input').checked`), false);
+  await app.find('.v-dialog .v-switch');
+  await app.screenshot('network-1-new');
+  await app.click('.v-dialog .v-btn', 'save');
+  await until('the save', () => app.readSettings().projects[0]?.settings.uiHost === '127.0.0.1');
+
+  await start(app);
+  await until('Node-RED starts', () => answers('127.0.0.1', port));
+  assert.equal(await answers(lan, port), false);
+
+  // The saved address uses `localhost`.
+  await openEditor(app, 'Project0');
+  await app.attach(`localhost:${port}`);
+  await app.find('#red-ui-header-button-deploy');
+  await backToManager(app);
+  await app.click('.v-tab', 'settings');
+  await app.click('.v-dialog .v-switch input');
+  await app.find('.v-dialog .v-alert');
+  await app.screenshot('network-2-warning');
+  await app.click('.v-dialog .v-btn', 'update');
+  await until('the save', () => app.readSettings().projects[0].settings.uiHost === '0.0.0.0');
+  await app.click('.name-chip', 'Project0');
+  await app.click('.v-tab', 'info');
+  await app.click('.v-dialog .v-btn', 'restart');
+  await until('the network can connect', () => answers(lan, port));
+});
+
+test('a project from an old version keeps its network access and shows the warning', async t => {
+  const app = await App.create(t);
+  const port = await freePort();
+  app.writeSettings(settings(project('Old', port)));
+  await app.start();
+  await app.openManager();
+  await app.click('.name-chip', 'Old');
+  assert.equal(await app.read(`document.querySelector('.v-switch input').checked`), true);
+  await app.find('.v-dialog .v-alert');
+  await app.click('.v-dialog .v-btn', 'update');
+  assert.equal(await app.message(), 'Project saved successfully');
+  await start(app);
+  await until('the network can connect', () => answers(lan, port));
+});
+
+test('the app accepts the certificate of a project, and no other bad certificate on the network', async t => {
+  const app = await App.create(t);
+  const pem = name => {
+    const [key, cert] = ['key', 'cert'].map(kind => path.join(app.dir, `${name}.${kind}`));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    return { key, cert };
+  };
+  const mine = pem('mine'), other = pem('other');
+  let connections = 0, requests = 0;
+  const server = https.createServer({ key: fs.readFileSync(other.key), cert: fs.readFileSync(other.cert) }, (_, response) => { requests++; response.end('hello'); });
+  server.on('connection', () => connections++);
+  await new Promise(resolve => server.listen(0, lan, resolve));
+  t.after(() => server.close());
+
+  const port = await freePort();
+  app.writeSettings(settings(
+    project('Mine', port, { autoStart: true, UrlAdmin: `https://${lan}:${port}/red/admin/`, settings: { https: { enabled: true, ...mine } } }),
+    project('Other', await freePort(), { autoStart: true, UrlAdmin: `https://${lan}:${server.address().port}/` })
+  ));
+  await app.start();
+  await app.openManager();
+
+  await openEditor(app, 'Mine');
+  await app.attach(`${lan}:${port}`);
+  await app.find('#red-ui-header-button-deploy');
+  await backToManager(app);
+  await app.click('.v-dialog .v-btn:has(.mdi-close)');
+  await openEditor(app, 'Other');
+  await until('the app connects', () => connections > 0);
+  await sleep(1500);
+  assert.equal(requests, 0);
 });

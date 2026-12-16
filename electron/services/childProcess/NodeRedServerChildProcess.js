@@ -107,7 +107,8 @@ function sanitizePackageName(name) {
   // Serve the http nodes UI from /api (httpNodeRoot)
   app.use(settings_read.httpNodeRoot, RED.httpNode);
 
-  server.listen(settings_read.uiPort);
+  // No uiHost (a project from an old version): all network interfaces.
+  server.listen(settings_read.uiPort, settings_read.uiHost);
 
   // Check Port in use
   server.once('error', (err) => {

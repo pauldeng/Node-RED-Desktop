@@ -120,6 +120,7 @@ async function extract(archive, dir, signal, report = () => {}) {
   validateSettings(data);
   for (const project of data.projects) {
     if (!allowedName(project.name)) throw new Error(`This project name is not permitted: ${project.name}`);
+    project.settings.uiHost ??= '127.0.0.1'; // an archive from an old version
     const folder = path.join(dir, 'projects', project.id);
     if (!/^[a-zA-Z0-9_-]+$/.test(project.id)) throw new Error('Invalid project ID.');
     const stat = await fs.lstat(folder);
