@@ -1,6 +1,6 @@
 // main.js  (ESM)  →  certifique-se que NO package.json existe:  "type": "module"
 
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import path from 'path';
 import ChildProcessManagerRED from "./services/childProcess/ChildProcessManagerRED.js";
 import electronTray from "./services/electron/electronTray.js";
@@ -66,7 +66,11 @@ app.on("certificate-error", (event, webContents, url, error, certificate, callba
 });
 
 // inicia o app
-start();
+start().catch((error) => {
+  console.error(error);
+  dialog.showErrorBox("Node-RED Desktop could not start", error.message);
+  app.exit(1);
+});
 
 // eventos
 let quitReady = false;

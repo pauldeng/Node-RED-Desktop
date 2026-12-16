@@ -135,6 +135,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted } from "vue";
+import { notify } from "@/utils/notify.js";
 import ProjectDialog from "@/components/ProjectDialog.vue";
 import ProjectContextMenu from "@/components/ProjectContextMenu.vue";
 
@@ -497,11 +498,12 @@ function stopProject(item) {
   window.api.post("/ctl_project_stopWoker", data);
 }
 
-function deleteProject(item) {
+async function deleteProject(item) {
   const idx = projects.value.findIndex((p) => p.id === item.id);
 
   const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.delete("/ctl_project_deleteProject", data);
+  const result = await window.api.delete("/ctl_project_deleteProject", data);
+  if (!result.status) notify.error(result.message);
 }
 
 

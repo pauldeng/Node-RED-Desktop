@@ -207,42 +207,43 @@ class ProjectTransfer {
       if (createHash('sha256').update(await fs.readFile(file, { signal })).digest('hex') !== archiveHash) throw new Error('Archive changed. Inspect it again.');
       const incoming = await extract(file, path.join(temp, 'extracted'), signal, percent => report(Math.round(percent * 0.8), 'Extracting archive'));
       ensureActive(signal);
-      const current = await Settings.getFile();
-      if (hash(current) !== token) throw new Error('Settings changed. Inspect the archive again.');
-      const selected = incoming.projects.filter(p => selection.projects?.includes(p.id));
-      const chosenGroups = groups.filter(k => selection.groups?.includes(k) && groupValue(incoming, k) !== undefined);
-      if (!selected.length && !chosenGroups.length) throw new Error('Select at least one item.');
-      const matches = selected.flatMap(p => current.projects.filter(q => q.id === p.id || equalName(q.name, p.name)));
-      if (new Set(matches.map(p => p.id)).size !== matches.length) throw new Error('Multiple imported projects conflict with the same current project.');
-      const running = await Workers.getStatus();
-      if (matches.some(p => running.some(w => w.id === p.id))) throw new Error('Stop the projects being replaced before importing.');
-      const nodeDir = path.join(root(), 'Node-RED');
-      for (const p of selected) {
-        const target = path.join(nodeDir, p.name);
-        const allowed = current.projects.find(q => equalName(q.name, p.name));
-        try { await fs.lstat(target); if (!allowed) throw new Error(`Folder already exists without a matching project: ${p.name}`); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-      }
-      for (const old of matches) {
+      // One update: no other change can occur between the check, the folder moves and the save.
+      await Settings.update(async current => {
+        if (hash(current) !== token) throw new Error('Settings changed. Inspect the archive again.');
+        const selected = incoming.projects.filter(p => selection.projects?.includes(p.id));
+        const chosenGroups = groups.filter(k => selection.groups?.includes(k) && groupValue(incoming, k) !== undefined);
+        if (!selected.length && !chosenGroups.length) throw new Error('Select at least one item.');
+        const matches = selected.flatMap(p => current.projects.filter(q => q.id === p.id || equalName(q.name, p.name)));
+        if (new Set(matches.map(p => p.id)).size !== matches.length) throw new Error('Multiple imported projects conflict with the same current project.');
+        const running = await Workers.getStatus();
+        if (matches.some(p => running.some(w => w.id === p.id))) throw new Error('Stop the projects being replaced before importing.');
+        const nodeDir = path.join(root(), 'Node-RED');
+        for (const p of selected) {
+          const target = path.join(nodeDir, p.name);
+          const allowed = current.projects.find(q => equalName(q.name, p.name));
+          try { await fs.lstat(target); if (!allowed) throw new Error(`Folder already exists without a matching project: ${p.name}`); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        }
+        for (const old of matches) {
+          ensureActive(signal);
+          if (!safeName(old.name)) throw new Error('Unsafe existing project name.');
+          const from = path.join(nodeDir, old.name), backup = path.join(temp, `backup-${randomUUID()}`);
+          try { await fs.rename(from, backup); moved.push({ from, backup }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        }
+        for (const p of selected) {
+          ensureActive(signal);
+          const target = path.join(nodeDir, p.name);
+          await fs.rename(path.join(temp, 'extracted', 'projects', p.id), target);
+          moved.push({ from: target });
+          p.settings.userDir = target;
+          p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
+        }
+        current.projects = current.projects.filter(p => !matches.includes(p));
+        current.projects.push(...selected);
+        for (const key of chosenGroups) { if (key === 'redundancy') current.redundancy = incoming.redundancy; else current.app[key] = incoming.app[key]; }
         ensureActive(signal);
-        if (!safeName(old.name)) throw new Error('Unsafe existing project name.');
-        const from = path.join(nodeDir, old.name), backup = path.join(temp, `backup-${randomUUID()}`);
-        try { await fs.rename(from, backup); moved.push({ from, backup }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-      }
-      for (const p of selected) {
+        report(90, 'Saving settings');
         ensureActive(signal);
-        const target = path.join(nodeDir, p.name);
-        await fs.rename(path.join(temp, 'extracted', 'projects', p.id), target);
-        moved.push({ from: target });
-        p.settings.userDir = target;
-        p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
-      }
-      current.projects = current.projects.filter(p => !matches.includes(p));
-      current.projects.push(...selected);
-      for (const key of chosenGroups) { if (key === 'redundancy') current.redundancy = incoming.redundancy; else current.app[key] = incoming.app[key]; }
-      ensureActive(signal);
-      report(90, 'Saving settings');
-      ensureActive(signal);
-      if (!await Settings.WriteFile(current)) throw new Error('Could not save settings.json.');
+      });
       committed = true;
       report(100, 'Import complete');
       return { status: true };

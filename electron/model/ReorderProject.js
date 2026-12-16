@@ -13,41 +13,38 @@ class ReorderProject {
         return { status: false, message: 'Invalid payload: orderedIds must be an array' };
       }
 
-      const settings = await Settings_file.getFile();
-      if (!settings || !Array.isArray(settings.projects)) {
-        return { status: false, message: 'No projects found in settings.json' };
-      }
+      const reorderedProjects = await Settings_file.update((settings) => {
+        const projectMap = new Map();
+        settings.projects.forEach((project) => {
+          if (project && project.id != null) {
+            projectMap.set(String(project.id), project);
+          }
+        });
 
-      const projectMap = new Map();
-      settings.projects.forEach((project) => {
-        if (project && project.id != null) {
-          projectMap.set(String(project.id), project);
+        const reordered = [];
+
+        // Add projects in the specified new order
+        for (const id of orderedIds) {
+          const strId = String(id);
+          if (projectMap.has(strId)) {
+            reordered.push(projectMap.get(strId));
+            projectMap.delete(strId);
+          }
         }
+
+        // Append any remaining projects that were not in orderedIds
+        for (const remaining of projectMap.values()) {
+          reordered.push(remaining);
+        }
+
+        settings.projects = reordered;
+        return reordered;
       });
-
-      const reorderedProjects = [];
-
-      // Add projects in the specified new order
-      for (const id of orderedIds) {
-        const strId = String(id);
-        if (projectMap.has(strId)) {
-          reorderedProjects.push(projectMap.get(strId));
-          projectMap.delete(strId);
-        }
-      }
-
-      // Append any remaining projects that were not in orderedIds
-      for (const remaining of projectMap.values()) {
-        reorderedProjects.push(remaining);
-      }
-
-      settings.projects = reorderedProjects;
-      await Settings_file.WriteFile(settings);
       Logger.info(`Projects successfully reordered. New count: ${reorderedProjects.length}`);
 
       return { status: true, projects: reorderedProjects };
     } catch (error) {
-      Logger.error('Error reordering projects:', error);
+      Logger.error(`Error reordering projects: ${error}`);
       return { status: false, message: error.message };
     }
   }

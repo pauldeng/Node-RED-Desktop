@@ -528,10 +528,11 @@ function confirmDeleteYes() {
   selectedToDelete.value = null;
 }
 
-function deleteProject() {
+async function deleteProject() {
   const data = { id: local.id, name: local.name };
-  window.api.delete("/ctl_project_deleteProject", data);
   onClose();
+  const result = await window.api.delete("/ctl_project_deleteProject", data);
+  if (!result.status) notify.error(result.message);
 }
 
 async function onSave() {

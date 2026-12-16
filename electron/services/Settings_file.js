@@ -16,19 +16,45 @@ const NodeRedPath = path.join(diretorioExecucao, 'Node-RED', 'main');
 // static http
 const StaticPatch = path.join(diretorioExecucao, 'Node-RED', 'static');
 
+const backupPath = `${filePath}.bak`;
+const damagedPath = `${filePath}.damaged`;
+
+// Antivirus or backup software can lock a file for a moment on Windows.
+async function retryLocked(fn) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (i === 10 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+}
+
+// A power failure leaves the old file or the new file, never a part of one.
+async function replaceFile(file, content) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temp, content, { flag: 'wx', flush: true });
+    await retryLocked(() => fs.rename(temp, file));
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function readSettings(file) {
+  const settings = JSON.parse(await retryLocked(() => fs.readFile(file, 'utf8')));
+  if (!settings?.app || !Array.isArray(settings.projects)) throw new SyntaxError('The content is not complete.');
+  return settings;
+}
+
 class Settings_file {
   #cachedSettings = null;
   #queue = Promise.resolve();
 
   async initCheckFile() {
-    // check file exist
-    const checkFile = await this.checkFile(filePath);
-
-    if (checkFile === false) {
-      await this.#Creat_file();
-    }
-
-    // Check Patch projects
+    // Check Patch projects (getFile creates the file if it is missing)
     await this.writePatchProject();
   }
 
@@ -55,7 +81,6 @@ class Settings_file {
   update(fn) {
     const run = this.#queue.then(async () => {
       const settings = await this.getFile();
-      if (!Array.isArray(settings?.projects)) throw new Error('settings.json could not be read.');
       const result = await fn(settings);
       if (!await this.WriteFile(settings)) throw new Error('Could not save settings.json.');
       return result;
@@ -67,49 +92,50 @@ class Settings_file {
   async WriteFile(iPayload) {
     try {
       const ContentJson = JSON.stringify(iPayload, null, 2);
-      await fs.writeFile(filePath, ContentJson);
+      await replaceFile(filePath, ContentJson);
       this.#cachedSettings = iPayload;
+      await replaceFile(backupPath, ContentJson).catch(error => Logger.error(`Could not save ${backupPath}: ${error}`));
       return true;
     } catch (error) {
-      Logger.error("error write ", error);
+      Logger.error(`Could not save ${filePath}: ${error}`);
       return false;
     }
   }
 
   async getFile() {
-    try {
-      const data = await fs.readFile(filePath, { encoding: 'utf8' });
-      const result = JSON.parse(data);
+    const result = await readSettings(filePath).catch(error => this.#recover(error));
 
-      let modified = false;
-      if (result && result.service) {
-        if (!result.app) result.app = {};
-        result.app.service = result.service;
-        delete result.service;
-        modified = true;
-      }
-
-      if (modified) {
-        await this.WriteFile(result);
-      }
-
-      this.#cachedSettings = result;
-      return result
-    } catch (err) {
-      Logger.info("create default settings.json: " + err);
-      const exists = await this.checkFile(filePath);
-
-      if (exists === true) {
-        return true;
-      } else {
-        await this.#Creat_file();
-        const data = await fs.readFile(filePath, { encoding: 'utf8' });
-
-        let file = JSON.parse(data);
-        this.#cachedSettings = file;
-        return file
-      }
+    if (result.service) {
+      result.app.service = result.service;
+      delete result.service;
+      await this.WriteFile(result);
     }
+
+    this.#cachedSettings = result;
+    return result;
+  }
+
+  // settings.json is missing or damaged: use the last good save. The next save repairs the file.
+  async #recover(error) {
+    const missing = error.code === 'ENOENT';
+    if (!missing && !(error instanceof SyntaxError)) throw error;
+
+    const backup = await readSettings(backupPath).catch(backupError => {
+      if (backupError.code !== 'ENOENT' && !(backupError instanceof SyntaxError)) throw backupError;
+      return null;
+    });
+
+    if (backup) {
+      Logger.error(`${filePath} is ${missing ? 'missing' : 'damaged'}. The app uses ${backupPath}.`);
+      if (!missing) await fs.copyFile(filePath, damagedPath).catch(copyError => Logger.error(`Could not save ${damagedPath}: ${copyError}`));
+      return backup;
+    }
+
+    if (!missing) throw new Error(`${filePath} is damaged and there is no good copy of it. ${error.message}`);
+
+    Logger.info("create default settings.json");
+    await this.#Creat_file();
+    return readSettings(filePath);
   }
 
   isProjectUrl(urlString) {
@@ -184,15 +210,6 @@ class Settings_file {
     } catch (err) {
       Logger.error(err);
       return { status: false };
-    }
-  }
-
-  async checkFile(iSettingsFile) {
-    try {
-      await fs.access(iSettingsFile); // se não lançar erro, o arquivo existe
-      return true;
-    } catch {
-      return false;
     }
   }
 
@@ -286,10 +303,7 @@ class Settings_file {
       // Cria o diretório (e subpastas) caso não exista
       await fs.mkdir(NodeRedPath, { recursive: true });
 
-      // Write file
-      const ContentJson = JSON.stringify(content, null, 2);
-      await fs.writeFile(filePath, ContentJson);
-      return true;
+      return await this.WriteFile(content);
     } catch (err) {
       Logger.error(err);
       return false;

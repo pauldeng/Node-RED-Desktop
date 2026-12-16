@@ -160,46 +160,32 @@ class ControlProject {
     }
 
     async delete(iPayload) {
-
         try {
-
             await ChildProcessManagerRED.stopWorker(iPayload.id, iPayload.name)
 
-            var settings_file = await Settings_file.getFile();
-
-            //check id delete
-            var index = 0
-            var index_delete = null
-            settings_file.projects.forEach(element => {
-
-                if (element.id == iPayload.id) {
-
-                    index_delete = index
+            const userDir = await Settings_file.update(settings => {
+                const index = settings.projects.findIndex(p => p.id === iPayload.id);
+                if (index === -1) {
+                    throw new Error("Project not found.");
                 }
 
-                index++
+                return settings.projects.splice(index, 1)[0].settings.userDir;
             });
 
-            let userDir = settings_file.projects[index_delete].settings.userDir
-
-            settings_file.projects.splice(index_delete, 1); // 1 é a quantidade de elementos a remover
-
-            await Settings_file.WriteFile(settings_file);
-            await Settings_file.deleteFolder(userDir);
+            // Only after a good save: a failed save must not cost the user their flows.
+            const { status } = await Settings_file.deleteFolder(userDir);
+            refreshWindows();
+            if (!status) {
+                throw new Error(`The project is not in the list now, but its folder could not be deleted: ${userDir}`);
+            }
 
             Logger.info(`${iPayload.name} delete`)
-
-            BrowserWindow.getAllWindows().forEach(win => {
-                win.webContents.send("ctl_serverConfig_uploadProject_msg", { texto: 'refresh' });
-            });
             return { "status": true }
 
         } catch (error) {
-            Logger.error("delete error", error)
-
-            return { "status": false }
+            Logger.error(`Could not delete project: ${error}`)
+            return { "status": false, "message": error.message }
         }
-
     }
 
 }
