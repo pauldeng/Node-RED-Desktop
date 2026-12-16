@@ -89,7 +89,7 @@ export class App {
   // Starts the app. With `args`, this is also how a desktop shortcut calls a running app.
   launch(...args) {
     const exe = path.join(this.dir, packaged ? 'NodeRedDesktop' : 'electron');
-    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', `--user-data-dir=${this.dir}/profile`, '--remote-debugging-port=0', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', `--user-data-dir=${this.dir}/profile`, '--remote-debugging-port=0', '--host-resolver-rules=MAP api.github.com ~NOTFOUND', '--proxy-server=direct://', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { this.log += data; });
     child.exited = new Promise(resolve => child.once('exit', resolve));
     return child;

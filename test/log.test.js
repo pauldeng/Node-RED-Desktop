@@ -21,7 +21,7 @@ test('the app writes its log to a file of limited size, and the tray menu opens 
   await app.start();
   const text = fs.readFileSync(file, 'utf8');
   assert.match(text, /^[^\n]+ - \[info\] starting application\n/);
-  assert.match(text, /application started\n$/);
+  assert.match(text, /application started\n/);
   assert.match(fs.readFileSync(`${file}.old`, 'utf8'), /^old line\n/);
 
   app.tray.stdin.write('Open logs folder\n');

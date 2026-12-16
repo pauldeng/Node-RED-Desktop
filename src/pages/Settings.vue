@@ -44,6 +44,9 @@
           <v-select class="mb-6" :items="themeOptions" item-title="title" item-value="value"
             v-model="settingsJson.app.theme" density="comfortable" hide-details />
 
+          <v-checkbox class="mb-6" v-model="settingsJson.app.checkVersions" label="Check for new versions at the start" persistent-hint
+            hint="Only the portable app does this. It asks GitHub, and GitHub sees your IP address." />
+
           <div v-if="isWindows">
             <h3 class="subheading mt-8">Windows service</h3>
 
@@ -123,6 +126,7 @@ const settingsJson = reactive({
     name: null,
     version: null,
     theme: "dark",
+    checkVersions: true,
     startupProjectWindow: {
       enabled: null,
       fullscreen: false,
@@ -187,6 +191,7 @@ function rendersettingsJson(iPayload) {
   if (cleanPayload.app && !cleanPayload.app.theme) {
     cleanPayload.app.theme = "dark";
   }
+  cleanPayload.app.checkVersions ??= true;
   if (cleanPayload.service && cleanPayload.app) {
     if (!cleanPayload.app.service) {
       cleanPayload.app.service = cleanPayload.service;
@@ -224,12 +229,13 @@ function validate() {
   Object.values(errors).forEach(arr => arr.length = 0);
   let ok = true;
 
-  if (!settingsJson.app.startupProjectWindow.id) {
+  const { enabled, id, url } = settingsJson.app.startupProjectWindow;
+  if (enabled && !id) {
     errors.project.push("Select a project.");
     ok = false;
   }
 
-  if (!settingsJson.app.startupProjectWindow.url?.trim()) {
+  if (enabled && !url?.trim()) {
     errors.url.push("The URL cannot be empty.");
     ok = false;
   }

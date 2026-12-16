@@ -18,6 +18,7 @@ class RedudancySettings {
   async set_startupProjectWindow(iPayload) {
     await Settings_file.update(settings_file => {
       settings_file.app.theme = iPayload.app.theme || "dark";
+      settings_file.app.checkVersions = iPayload.app.checkVersions !== false;
 
       settings_file.app.startupProjectWindow = {
         enabled: iPayload.app.startupProjectWindow.enabled,

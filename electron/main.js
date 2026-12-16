@@ -10,6 +10,7 @@ import Settings_file from "./services/Settings_file.js";
 import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
 import Logger from "./services/Logger.js";
+import versionCheck from "./services/versionCheck.js";
 
 import { fileURLToPath } from 'url';
 async function start() {
@@ -54,6 +55,9 @@ async function start() {
   }
   
   Logger.info("application started");
+  // A shortcut that only starts or stops a project shows no window.
+  const { hasProject, mode, start, stop } = CommandLineService.parseArgs();
+  if (!hasProject || !(stop || (start && !mode))) versionCheck();
 
 }
 
