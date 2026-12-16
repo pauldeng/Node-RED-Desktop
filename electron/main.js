@@ -76,9 +76,7 @@ async function start() {
   registerTransferRoutes();
 
   // Always initialize system tray for the application
-  await electronTray();
-
-  started.resolve();
+  started.resolve(await electronTray());
 
   // Handle CLI parameters on initial startup to open the requested project window
   if (CommandLineService.hasProjectArg(process.argv)) {

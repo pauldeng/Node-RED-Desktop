@@ -110,7 +110,7 @@ class ControlProject {
             await checkStaticFolder(iPayload.settings.StaticFolder);
             const id = randomUUID();
 
-            await Settings_file.update(async settings => {
+            const userDir = await Settings_file.update(async settings => {
                 if (!allowedName(iPayload.name)) {
                     throw new Error("This project name is not permitted. Use a different name.");
                 }
@@ -127,7 +127,9 @@ class ControlProject {
                     project.gitFolder = iPayload.gitFolder;
                 }
                 settings.projects.push(project);
+                return project.settings.userDir;
             });
+            await Settings_file.Createfolder(userDir); // "Open folder" and an export need it before the first start
 
             if (iPayload.autoStart == true) {
                 await ChildProcessManagerRED.starWorker(id, iPayload.name)

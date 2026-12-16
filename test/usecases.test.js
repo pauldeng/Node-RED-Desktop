@@ -7,6 +7,19 @@ import { App, freePort, project, settings, until } from './app.js';
 
 const errorText = (app, selector) => until('the error', () => app.read(`document.querySelector(${JSON.stringify(selector)}).closest('.v-input').querySelector('.v-messages')?.textContent`));
 
+// In this file, because the first project has the port 1880 and the next test can get the same port.
+test('CI: the first start makes a project that only this PC can open', async t => {
+  const app = await App.create(t);
+  await app.start();
+  await app.openManager();
+  await app.find('.name-chip', 'Main');
+  await app.screenshot('first-start');
+  const { projects: [main], ...other } = app.readSettings();
+  assert.equal(main.settings.uiHost, '127.0.0.1');
+  assert.equal(other.app.startupProjectWindow.id, main.id);
+  assert.equal(other.redundancy.enabled, false);
+});
+
 test('a new project gets a free port, a theme, and its own folder for relative files', async t => {
   const app = await App.create(t);
   const used = await freePort();
@@ -33,7 +46,7 @@ test('a new project gets a free port, a theme, and its own folder for relative f
 
   // A flow that writes to a relative path, as the user imports it.
   const folder = path.join(app.data, saved.name);
-  fs.mkdirSync(folder);
+  assert.ok(fs.existsSync(folder)); // before the first start
   fs.writeFileSync(path.join(folder, 'flows.json'), JSON.stringify([
     { id: 'tab', type: 'tab', label: 'Flow' },
     { id: 'in', z: 'tab', type: 'inject', props: [{ p: 'payload' }], payload: 'hello', payloadType: 'str', once: true, onceDelay: 0.1, wires: [['out']] },
@@ -45,12 +58,22 @@ test('a new project gets a free port, a theme, and its own folder for relative f
 
   await app.click('.name-chip', saved.name);
   await app.type(await app.field('Editor theme'), ' ');
+  await app.type(await app.field('Url Dashboard Node-RED'), 'https://panel.example/dashboard');
   await app.type(await app.field('Port'), String(used));
   await app.click('.v-dialog .v-btn', 'update');
   await errorText(app, await app.field('Port'));
   await app.type(await app.field('Port'), port);
   await app.click('.v-dialog .v-btn', 'update');
   await until('the save', () => !('theme' in app.readSettings().projects[1].settings.editorTheme));
+
+  // Only the address of this project follows its port.
+  const next = await freePort();
+  await app.click('.name-chip', saved.name);
+  await app.type(await app.field('Port'), String(next));
+  await app.click('.v-dialog .v-btn', 'update');
+  const { UrlAdmin, UrlDashboard } = await until('the new port', () => app.readSettings().projects.find(p => p.uiPort === next));
+  assert.equal(new URL(UrlAdmin).port, String(next));
+  assert.equal(UrlDashboard, 'https://panel.example/dashboard');
 });
 
 test('the settings page shows its errors and fills the startup address', async t => {

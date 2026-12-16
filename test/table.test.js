@@ -36,6 +36,10 @@ test('a drag changes the order, the log follows its end, and two users cannot ha
   assert.equal((await view()).top, top);
   await app.screenshot('log-scrolled');
 
+  await app.click('.v-dialog .v-tab', 'info');
+  await app.click('.v-dialog .v-tab', 'log');
+  await until('the same place in the log', async () => (await view()).top === top);
+
   await app.click('.v-dialog .v-tab', 'settings');
   await app.click('.v-checkbox label', 'enabled security');
   await app.click('.v-expansion-panel-title', 'security users');

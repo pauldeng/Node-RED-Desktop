@@ -46,6 +46,7 @@
 
           <ProjectDialogLog
             v-if="activePanel === 'log'"
+            v-model:position="logPosition"
             class="project-dialog-log-fill"
             :project-id="local.id"
           />
@@ -109,6 +110,7 @@
 
   <ProjectShortcutDialog
     v-model="shortcutDialog"
+    :project-id="local.id"
     :project-name="local.name"
     :project-description="local.description"
   />
@@ -154,6 +156,7 @@ const activePanel = ref("settings");
 // Set at the first use of the EDITOR tab. A copy, because an edit of the URL in the form must not reload the editor.
 const editorUrl = ref(null);
 const closeWarning = ref(false);
+const logPosition = ref(null);
 
 const errors = reactive({
   name: [],
@@ -225,6 +228,7 @@ watch(
     if (!local.settings.adminAuth?.users?.length) local.settings.adminAuth = JSON.parse(emptyProject).settings.adminAuth;
     if (!p.settings) local.settings.editorTheme.page.title = p.name; // a new project
     activePanel.value = "settings";
+    logPosition.value = null;
   },
   { immediate: true }
 );

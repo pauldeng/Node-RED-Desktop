@@ -147,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { notify } from "@/utils/notify.js";
 import { controlWorker, workerStatus } from "@/utils/worker.js";
 import ProjectDialog from "@/components/ProjectDialog.vue";
@@ -323,6 +323,7 @@ async function renderTable() {
 }
 
 const dialog = ref(false);
+watch(dialog, (open) => { if (!open) renderTable(); }); // a project that opens again shows what was saved
 const selectedProject = ref(null);
 
 const dialogTitle = ref("Update");

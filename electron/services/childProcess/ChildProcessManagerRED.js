@@ -165,7 +165,7 @@ class ChildProcessManagerRED {
         Logger.error(`${project.name} failed: ${worker.lastError}`);
         started.resolve({ status: false, message: worker.lastError });
         if (performance.now() - runningSince >= GOOD_OPERATION_MS) worker.retryCount = 0;
-        this.#retry(worker, project);
+        this.#retry(worker).catch(error => Logger.error(`Could not restart ${project.name}:`, error));
       }
       ended.resolve();
     };
@@ -178,8 +178,9 @@ class ChildProcessManagerRED {
     return { started: started.promise };
   }
 
-  #retry(worker, project) {
-    if (project.autoRestart === false) return;
+  async #retry(worker) {
+    const project = (await Settings_file.getFile()).projects.find(item => item.id === worker.id);
+    if (!project || project.autoRestart === false) return;
     if (worker.retryCount >= MAX_RETRIES) {
       Logger.error(`${project.name}: max retries (${MAX_RETRIES}) reached — giving up. Fix the project config and start it manually.`);
       return;

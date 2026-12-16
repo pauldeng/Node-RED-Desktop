@@ -272,20 +272,18 @@ const getUserMessages = index => props.errors.user.filter(message => message.sta
 const getPasswordMessages = index => props.errors.password.filter(message => message.startsWith(`Password ${index + 1} `));
 const userHasError = index => getUserMessages(index).length > 0 || getPasswordMessages(index).length > 0;
 
-// Replace the port number in a URL string with a new port.
-function replacePortInUrl(url, newPort) {
-  if (!url) return url;
-  // Matches the port in http(s)://host:PORT/... or http(s)://host/...
-  return url.replace(/(https?:\/\/[^/:]+)(:\d+)?(\/|$)/, `$1:${newPort}$3`);
-}
+// A URL with the port of this project follows the port. A URL of a different server does not change.
+let urlPort = props.local.uiPort;
 
 watch(
   () => props.local.uiPort,
   (newPort) => {
     const port = parseInt(newPort);
     if (!port || port <= 0) return;
-    props.local.UrlAdmin = replacePortInUrl(props.local.UrlAdmin, port);
-    props.local.UrlDashboard = replacePortInUrl(props.local.UrlDashboard, port);
+    for (const key of ["UrlAdmin", "UrlDashboard"]) {
+      props.local[key] = props.local[key]?.replace(new RegExp(`^(https?://[^/:]+):${urlPort}(?=/|$)`), `$1:${port}`);
+    }
+    urlPort = port;
   }
 );
 

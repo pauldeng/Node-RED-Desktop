@@ -112,6 +112,8 @@ export default async function () {
         }
     }
 
+    return openWindow;
+
     async function openWindow(iPage) {
         const targetUrl = buildRendererUrl(iPage);
         const theme = (await Settings_file.getFile().catch(() => null))?.app.theme;

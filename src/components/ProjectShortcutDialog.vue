@@ -84,6 +84,7 @@ import { notify } from "@/utils/notify.js";
 
 const props = defineProps({
   modelValue: Boolean,
+  projectId: String,
   projectName: {
     type: String,
     default: ""
@@ -104,7 +105,6 @@ const modeOptions = [
 ];
 
 const visible = ref(props.modelValue);
-const projectId = ref("");
 const shortcutName = ref("");
 const mode = ref("dashboard");
 const autoStart = ref(true);
@@ -116,7 +116,7 @@ const saving = ref(false);
 const isWindowMode = computed(() => mode.value === "dashboard" || mode.value === "editor");
 
 const previewArgs = computed(() => [
-  `--project "${projectId.value}"`,
+  `--project "${props.projectId}"`, // The ID stays the same when the project gets a new name.
   isWindowMode.value ? `--mode ${mode.value}` : `--${mode.value}`,
   isWindowMode.value && autoStart.value && "--start",
   isWindowMode.value && fullscreen.value && "--fullscreen true"
@@ -124,15 +124,9 @@ const previewArgs = computed(() => [
 
 watch(
   () => props.modelValue,
-  async (val) => {
+  (val) => {
     visible.value = val;
-    if (val) {
-      resetForm();
-      // The ID stays the same when the project gets a new name.
-      const { projects } = await window.api.get("/checkSettings");
-      projectId.value = projects.find(p => p.name === props.projectName)?.id || "";
-      if (!projectId.value) nameError.value = ["Save the project first, then create the shortcut."];
-    }
+    if (val) resetForm();
   }
 );
 
@@ -141,7 +135,6 @@ watch(visible, (val) => {
 });
 
 function resetForm() {
-  projectId.value = "";
   shortcutName.value = props.projectName || "";
   mode.value = "dashboard";
   autoStart.value = true;

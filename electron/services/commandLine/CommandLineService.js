@@ -88,6 +88,12 @@ class CommandLineService {
         return true;
       }
 
+      if (args.start && !args.mode) { // only a start, without a window
+        Logger.info(`CommandLineService: Starting project "${project.name}"`);
+        await ChildProcessManagerRED.starWorker(project.id);
+        return true;
+      }
+
       const url = ['editor', 'admin'].includes(args.mode)
         ? project.UrlAdmin || project.UrlDashboard
         : project.UrlDashboard || project.UrlAdmin;
@@ -102,7 +108,6 @@ class CommandLineService {
         await ChildProcessManagerRED.starWorker(project.id);
       }
 
-      if (!args.mode && args.start) return true; // only a start, without a window
       ElectronWindow.BrowserWindowURL(url, args.fullscreen);
     } catch (err) {
       Logger.error('CommandLineService: Error opening project:', err);

@@ -17,7 +17,9 @@ function setKeepAwake(keepAwake) {
 
 export async function applySystemOptions() {
   const { openAtLogin, keepAwake } = (await Settings_file.getFile()).app;
-  if (openAtLogin) setLoginItem(true); // The user can move the app folder, so the path in Windows can be old.
+  // The user can move the app folder, so the path in Windows can be old. If it is correct, do not write it:
+  // that would cancel a "Disable" in Task Manager.
+  if (openAtLogin && !app.getLoginItemSettings().openAtLogin) setLoginItem(true);
   setKeepAwake(keepAwake === true);
 }
 

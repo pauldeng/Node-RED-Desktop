@@ -13,9 +13,11 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, onUnmounted, ref } from "vue";
 
 const props = defineProps({ projectId: String });
+// The scroll position, for a return to this tab. null: follow the end of the log.
+const position = defineModel("position");
 
 const content = ref(null);
 const text = ref("");
@@ -27,17 +29,23 @@ async function refresh() {
   const result = await window.api.post("/ctl_project_log_tail", { id: props.projectId, lines: 150 });
   const element = content.value;
   if (!element) return; // closed
+  const first = !text.value;
   const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight <= 6;
   text.value = result.text;
   file.value = result.file;
   error.value = result.error;
   await nextTick();
-  if (atEnd) element.scrollTop = element.scrollHeight;
+  if (first && position.value != null) element.scrollTop = position.value;
+  else if (atEnd) element.scrollTop = element.scrollHeight;
 }
 
 onMounted(() => {
   refresh();
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 1500);
+});
+onBeforeUnmount(() => {
+  const { scrollTop, scrollHeight, clientHeight } = content.value;
+  position.value = scrollHeight - scrollTop - clientHeight <= 6 ? null : scrollTop;
 });
 onUnmounted(() => clearInterval(timer));
 </script>

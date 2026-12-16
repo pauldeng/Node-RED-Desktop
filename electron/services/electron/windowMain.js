@@ -8,7 +8,7 @@ import CommandLineService from "../commandLine/CommandLineService.js";
 import ChildProcessManagerRED from "../childProcess/ChildProcessManagerRED.js";
 import Logger from "../Logger.js";
 
-// started: a promise. A second start waits for it, because the paths in settings.json can be old until then.
+// started: a promise for the function that opens the manager window. A second start waits for it, because the paths in settings.json can be old until then.
 export default function (started) {
   const gotTheLock = app.requestSingleInstanceLock({ argv: process.argv });
 
@@ -19,7 +19,7 @@ export default function (started) {
   }
 
   app.on("second-instance", async (event, argv, workingDirectory, additionalData) => {
-    await started;
+    const openManager = await started;
     Logger.info("Second instance event triggered");
     const argsToUse = (additionalData && Array.isArray(additionalData.argv)) ? additionalData.argv : argv;
 
@@ -50,14 +50,13 @@ export default function (started) {
       const settings = await Settings_file.getFile();
       const startup = settings.app?.startupProjectWindow;
 
-      if (startup?.enabled && startup.url) {
-        if (startup.id) {
-          const project = settings.projects?.find(p => p.id === startup.id);
-          if (project) {
-            await ChildProcessManagerRED.starWorker(project.id, project.name);
-          }
-        }
+      const project = settings.projects.find(p => p.id === startup?.id);
+
+      if (startup?.enabled && startup.url && (project || !startup.id)) {
+        if (project) await ChildProcessManagerRED.starWorker(project.id);
         ElectronWindow.BrowserWindowURL(startup.url, startup.fullscreen);
+      } else {
+        openManager("projects");
       }
     }
   });

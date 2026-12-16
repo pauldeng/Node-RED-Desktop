@@ -63,7 +63,7 @@ test('a stop, a quit and an app crash save the context and free the port', async
   }
 });
 
-test('the app quits when no project runs', async t => {
+test('CI: the app quits when no project runs', async t => {
   const app = await App.create(t);
   app.writeSettings(settings(project('Demo', await freePort())));
   await app.start();
@@ -112,7 +112,7 @@ test('fast stops and starts of a project do not lose its worker', async t => {
   assert.equal(await isOpen(port), false);
 });
 
-test('a used port gives an error, and the next try uses the new port', async t => {
+test('CI: a used port gives an error, and the next try uses the new port', async t => {
   const app = await App.create(t);
   const [used, free] = [await freePort(), await freePort()];
   const other = net.createServer().listen(used);
@@ -155,6 +155,20 @@ test('a project that fails stays in the list, and the delay grows if it fails ag
   await until('the save', () => app.readSettings().projects.find(item => item.name === 'Again').autoRestart === false);
   await sleep(9000);
   assert.equal(starts(), before);
+});
+
+test('Auto restart that the user sets while the project runs is used at the next failure', async t => {
+  const app = await App.create(t);
+  app.writeSettings(settings(project('Demo', await freePort(), { autoStart: true, autoRestart: false })));
+  await app.start();
+  await app.openManager();
+  const { pid } = await until('Demo runs', async () => { const now = await status(app, 'Demo'); return now?.state === 'running' && now; });
+  await app.click('.name-chip', 'Demo');
+  await app.click('.v-dialog input[aria-label="Auto restart"]');
+  await app.click('.v-dialog .v-btn', 'update');
+  await until('the save', () => app.readSettings().projects[0].autoRestart);
+  process.kill(pid, 'SIGKILL');
+  await until('Demo runs again', async () => { const now = await status(app, 'Demo'); return now?.state === 'running' && now.pid !== pid; }, 30);
 });
 
 const logName = daysAgo => {

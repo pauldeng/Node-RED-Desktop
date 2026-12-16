@@ -1,4 +1,5 @@
 import { app, shell } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import Logger from '../services/Logger.js';
 
@@ -15,6 +16,9 @@ class ProjectShortcut {
 
     const target = app.getPath('exe');
     const file = path.join(app.getPath('desktop'), `${name}.lnk`);
+    if (fs.existsSync(file)) {
+      return { status: false, message: `"${name}.lnk" is already on the desktop. Use a different name.` };
+    }
     const options = app.isPackaged
       ? { target, args, cwd: path.dirname(target), description, icon: target, iconIndex: 0 }
       : { target, args: `"${app.getAppPath()}" ${args}`, cwd: app.getAppPath(), description };
