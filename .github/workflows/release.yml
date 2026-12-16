@@ -9,28 +9,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: The tag must agree with package.json
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - run: sudo apt-get update && sudo apt-get install -y xvfb xdotool imagemagick dbus python3-gi
-      - run: npm ci
-      - run: npx install-electron
-      - name: Give the Chromium sandbox its permissions
-        run: |
-          sudo chown root:root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - run: npm test
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: screenshots
-          path: build/e2e/shots
+    uses: ./.github/workflows/test.yml
 
   release:
     needs: test
@@ -43,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: The tag must agree with package.json
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: npm ci
       - run: npm run build64
       - run: Compress-Archive build/NodeRedDesktop-win32-x64 "Node-RED-Desktop-$env:GITHUB_REF_NAME-win-x64.zip"

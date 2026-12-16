@@ -30,7 +30,7 @@ test('a portable copy keeps its data in its folder, and a second start shows the
   assert.equal(app.log.match(/starting application/g).length, 1);
 });
 
-test('the user can move the app folder', async t => {
+test('CI: the user can move the app folder', async t => {
   const app = await createPortable(t);
   const port = await freePort();
   const [key, cert] = ['my.key', 'my.cert'].map(name => path.join(app.dir, name));

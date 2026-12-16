@@ -17,7 +17,7 @@ async function webPage(t, buttons) {
   return `127.0.0.1:${server.address().port}`;
 }
 
-test('a web page in the manager window cannot get the functions of the app', async t => {
+test('CI: a web page in the manager window cannot get the functions of the app', async t => {
   const app = await App.create(t);
   const host = await webPage(t, { leave: `top.location = '/top'`, open: `window.open('/popup')` });
   app.writeSettings(settings(project('Demo', await freePort(), { autoStart: true, UrlAdmin: `http://${host}/` })));

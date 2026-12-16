@@ -131,7 +131,7 @@ Node-RED-Desktop/
 ├── bin/                        # External binaries copied beside the packaged executable
 │   ├── WinSW/                  # WinSW binary + generated XML config (runtime)
 │   └── 7zip/                   # 7-Zip executable and DLLs
-├── .github/workflows/release.yml   # Builds a draft release for a version tag
+├── .github/workflows/          # test.yml: the CI tier. release.yml: a draft release for a version tag
 ├── build/                      # electron-packager output and test data (gitignored)
 ├── dist/                       # Vite production build output
 ├── public/                     # Static assets served by Vite dev server
@@ -478,9 +478,13 @@ This runs `cross-env NODE_ENV=dev concurrently "vite" "wait-on http://localhost:
 ### Tests
 
 ```bash
-npm test
+npm run test:ci           # CI tier: the essential tests, less than 1 minute
+npm test                  # local tier: all tests, approximately 3 minutes. Run it before each commit of app code
 E2E_PACKAGED=1 npm test   # tests build/NodeRedDesktop-linux-x64
+npm run coverage          # all tests, then the lines that did not run
 ```
+
+A test is in the CI tier if its name starts with `CI: `. Keep this tier short: start, save, security and data loss. GitHub runs it for each pull request, each push to `main` and each release (`.github/workflows/test.yml`).
 
 The tests run on Linux. They start the real app on a virtual display and use a real mouse and keyboard (`test/app.js`). They need `xvfb`, `xdotool`, `imagemagick`, `dbus-daemon`, Git and Python with `gi`. After each installation of Electron, `node_modules/electron/dist/chrome-sandbox` must belong to root with mode 4755. Do not add unit tests or mocks. Do not use `--no-sandbox`.
 
@@ -585,7 +589,7 @@ Always prefix with the HTTP verb followed by `:`.
 
 ## 13. Important Constraints & Gotchas
 
-1. **Single-instance lock** — `windowMain.js` calls `app.requestSingleInstanceLock({ argv: process.argv })`. If the app is already running, the second instance exits immediately with `app.exit(0)`. In the primary instance, `second-instance` receives the forwarded arguments and handles them: if `--project` CLI parameters are present, it opens the requested project window; if launched without parameters, it focuses existing windows or opens `settings.app.startupProjectWindow` if no user window is open. Do not bypass this.
+1. **Single-instance lock** — `windowMain.js` calls `app.requestSingleInstanceLock({ argv: process.argv })`. If the app is already running, the second instance exits immediately with `app.exit(0)`. In the primary instance, `second-instance` receives the forwarded arguments and handles them: if `--project` CLI parameters are present, it opens the requested project window; if launched without parameters, it focuses existing windows or opens `settings.app.startupProjectWindow` if no user window is open. Without a startup window, it opens the manager window. Do not bypass this.
 
 2. **ESM dynamic imports in main process** — Services are loaded with `await import()` inside the `start()` function in `main.js` to avoid issues with Electron ESM top-level await. Follow this pattern for new services.
 

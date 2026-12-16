@@ -3,6 +3,7 @@
 // Set E2E_PACKAGED=1 to test the output of `npm run build64linux`.
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { setTimeout as timeout } from 'node:timers/promises';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -80,6 +81,7 @@ export class App {
 
     t.after(async () => {
       if (!t.passed) { await app.screenshot(`FAILED-${app.name}`); console.log(app.log); }
+      if (process.env.NODE_V8_COVERAGE && app.main) await Promise.race([app.quit(), timeout(12_000, null, { ref: false })]); // the app writes its coverage when it quits
       await app.kill();
       for (const child of [app.tray, app.bus, app.xvfb]) child.kill();
       fs.chmodSync(app.data, 0o755);
@@ -108,6 +110,7 @@ export class App {
     await until('the app starts', () => this.log.includes('application started') && this.icons > icons);
     // Keep it: each later launch() writes its own port to this file.
     this.port = fs.readFileSync(path.join(this.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+    if (process.env.NODE_V8_COVERAGE) await (await import('./coverage.js')).recordPages(this.port, this.main.exited);
   }
 
   // Quits as the desktop does at sign-out.

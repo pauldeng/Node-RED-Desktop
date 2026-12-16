@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { App, freePort, project, settings, until } from './app.js';
 
-test('a project saved in the form keeps its other settings, and Node-RED uses them', async t => {
+test('CI: a project saved in the form keeps its other settings, and Node-RED uses them', async t => {
   const app = await App.create(t);
   const port = await freePort();
   const demo = project('Demo', port, { ownKey: 'kept' });
@@ -73,7 +73,7 @@ test('a failed save keeps the project and its flows, and the user sees an error'
   await app.screenshot('delete-4-done');
 });
 
-test('the app recovers from a damaged settings.json', async t => {
+test('CI: the app recovers from a damaged settings.json', async t => {
   const app = await App.create(t);
   app.writeSettings(settings(project('Demo', await freePort())));
   await app.start();

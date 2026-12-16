@@ -7,7 +7,7 @@ import { App, freePort, project, settings, sleep, until } from './app.js';
 
 const long = 'A long description that does not fit in the column, so the screen must cut it and not the code';
 
-test('each row starts and stops its project, and opens one editor window', async t => {
+test('CI: each row starts and stops its project, and opens one editor window', async t => {
   const app = await App.create(t);
   app.writeSettings(settings(project('Demo', await freePort(), { description: long }), project('Other', await freePort())));
   await app.start();

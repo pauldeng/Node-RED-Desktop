@@ -30,7 +30,7 @@ test('a new project cannot get a dangerous name', async t => {
   assert.equal(await app.message(), 'Project saved successfully');
 });
 
-test('a delete never removes a folder that is not only the folder of this project', async t => {
+test('CI: a delete never removes a folder that is not only the folder of this project', async t => {
   const app = await App.create(t);
   app.writeSettings(settings(project('..', await freePort()), project('Main', await freePort()), project('/main', await freePort())));
   fs.mkdirSync(path.join(app.data, 'Main'));
@@ -84,7 +84,7 @@ const backToManager = async app => {
   app.xdotool('search', '--onlyvisible', '--name', `^${await app.read('document.title')}$`, 'windowraise', 'windowfocus', '--sync');
 };
 
-test('the network can connect to a new project only after the user permits it', async t => {
+test('CI: the network can connect to a new project only after the user permits it', async t => {
   const app = await App.create(t);
   const port = await freePort();
   app.writeSettings(settings());
@@ -118,6 +118,38 @@ test('the network can connect to a new project only after the user permits it', 
   await app.click('.v-tab', 'info');
   await app.click('.v-dialog .v-btn', 'restart');
   await until('the network can connect', () => answers(port, lan));
+});
+
+test('CI: a project with a login needs the password, and an edit keeps it', async t => {
+  const app = await App.create(t);
+  const port = await freePort();
+  app.writeSettings(settings(project('Demo', port)));
+  await app.start();
+  await app.openManager();
+
+  await app.click('.name-chip', 'Demo');
+  await app.click('.v-checkbox label', 'enabled security');
+  await app.click('.v-expansion-panel-title', 'security users');
+  await app.click('.v-expansion-panel-text .v-expansion-panel-title');
+  await app.type(await app.field('User'), 'admin');
+  await app.type(await app.field('Password'), 'secret');
+  await app.click('.v-dialog .v-btn', 'update');
+  const users = () => app.readSettings().projects[0].settings.adminAuth?.users;
+  const [{ password }] = await until('the save', users);
+  assert.match(password, /^\$2[aby]\$/); // not the text of the user
+
+  await app.click('.name-chip', 'Demo');
+  await app.type(await app.field('Admin title'), 'Plant');
+  await app.click('.v-dialog .v-btn', 'update');
+  await until('the second save', () => app.readSettings().projects[0].settings.editorTheme.page.title === 'Plant');
+  assert.equal(users()[0].password, password);
+
+  await start(app);
+  const url = `http://127.0.0.1:${port}/red/admin`;
+  await until('Node-RED asks for a login', async () => (await fetch(`${url}/settings`)).status === 401);
+  const login = async word => (await fetch(`${url}/auth/token`, { method: 'POST', body: new URLSearchParams({ client_id: 'node-red-admin', grant_type: 'password', scope: '*', username: 'admin', password: word }) })).status;
+  assert.equal(await login('wrong'), 403);
+  assert.equal(await login('secret'), 200);
 });
 
 test('a project from an old version keeps its network access and shows the warning', async t => {
