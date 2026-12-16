@@ -205,8 +205,8 @@ function formatRate(bytesPerSec) {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.2);
   border-radius: 10px;
   padding: 10px 8px;
   text-align: center;

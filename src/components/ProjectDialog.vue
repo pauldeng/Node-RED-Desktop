@@ -66,7 +66,7 @@
             :projects-status="local.projectsStatus || getStatusData(local.name, null)"
             :submit-label="submitLabel"
             @open-action="onButtonOpenEditor"
-            @confirm-delete="confirmDelete(local)"
+            @confirm-delete="emit('delete')"
             @open-shortcut="shortcutDialog = true"
           />
 
@@ -121,30 +121,6 @@
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="deleteDialog" max-width="420">
-    <v-card>
-      <v-card-title class="text-h6">
-        Confirm deletion
-      </v-card-title>
-
-      <v-card-text>
-        Are you sure you want to delete the project?
-        <strong>{{ selectedToDelete?.name }}</strong>?
-      </v-card-text>
-
-      <v-card-actions>
-        <v-spacer />
-
-        <v-btn color="grey" @click="deleteDialog = false">
-          Cancel
-        </v-btn>
-
-        <v-btn color="red" @click="confirmDeleteYes">
-          Delete
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
   <ProjectShortcutDialog
     v-model="shortcutDialog"
     :project-name="local.name"
@@ -185,7 +161,7 @@ const isPreviewPanel = computed(
 const dialogWidth = computed(() => (props.submitType === "update" ? "calc(100vw - 32px)" : null));
 const dialogMaxWidth = computed(() => (props.submitType === "update" ? "calc(100vw - 32px)" : 980));
 
-const emit = defineEmits(["update:modelValue", "save"]);
+const emit = defineEmits(["update:modelValue", "delete"]);
 
 const visible = ref(props.modelValue);
 const activePanel = ref("settings");
@@ -283,7 +259,7 @@ onUnmounted(() => {
   stopLogPolling();
 });
 
-watch(() => props.modelValue, (v) => (visible.value = v));
+watch(() => props.modelValue, (v) => v ? (visible.value = true) : onClose());
 watch(() => visible.value, (v) => emit("update:modelValue", v));
 
 watch(
@@ -556,28 +532,7 @@ function onButtonOpenEditor(action, fullscreen = false) {
   window.api.post("/ctl_project_windows_openEditor", payload);
 }
 
-const deleteDialog = ref(false);
-const selectedToDelete = ref(null);
 const shortcutDialog = ref(false);
-
-function confirmDelete(item) {
-  selectedToDelete.value = item;
-  deleteDialog.value = true;
-}
-
-function confirmDeleteYes() {
-  if (!selectedToDelete.value) return;
-  deleteProject(selectedToDelete.value);
-  deleteDialog.value = false;
-  selectedToDelete.value = null;
-}
-
-async function deleteProject() {
-  const data = { id: local.id, name: local.name };
-  onClose();
-  const result = await window.api.delete("/ctl_project_deleteProject", data);
-  if (!result.status) notify.error(result.message);
-}
 
 async function onSave() {
   const isValidate = await validate();

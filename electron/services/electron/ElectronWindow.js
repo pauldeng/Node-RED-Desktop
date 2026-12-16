@@ -4,8 +4,9 @@ import path from 'path';
 class ElectronWindow {
     #isDev = process.env.NODE_ENV === 'dev';
     #window_file
+    #openWindows = new Map(); // requested URL -> window
     /**
-     * Opens a BrowserWindow and loads the specified URL.
+     * Opens a BrowserWindow and loads the specified URL, or shows the window that already has it.
      *
      * @param {string} iURL - The URL to be loaded in the window.
      * @param {boolean} iFullScreen - Whether the window should open in fullscreen mode.
@@ -15,6 +16,17 @@ class ElectronWindow {
 
     }
     BrowserWindowURL(iURL, iFullScreen = false, iConfig = {}) {
+        const existing = this.#openWindows.get(iURL);
+        if (existing) {
+            if (existing.loadFailed) existing.loadURL(iURL);
+            if (existing.isMinimized()) existing.restore();
+            if (iFullScreen) existing.setFullScreen(true);
+            existing.show();
+            existing.focus();
+            existing.moveTop();
+            return existing;
+        }
+
         const defaultConfig = {
             width: 1280,
             height: 800,
@@ -26,6 +38,9 @@ class ElectronWindow {
         };
 
         const winde = new BrowserWindow({ ...defaultConfig, ...iConfig });
+
+        this.#openWindows.set(iURL, winde);
+        winde.once('closed', () => this.#openWindows.delete(iURL));
 
         let isShown = false;
         const showWindow = () => {
@@ -53,8 +68,13 @@ class ElectronWindow {
         });
 
         // Fallback in case of loading error: retry once if server is still starting up
-        winde.webContents.once('did-fail-load', (event, errorCode) => {
-            if (errorCode === -102 /* ERR_CONNECTION_REFUSED */) {
+        let retried = false;
+        winde.webContents.on('did-finish-load', () => { winde.loadFailed = false; });
+        winde.webContents.on('did-fail-load', (event, errorCode, description, url, isMainFrame) => {
+            if (!isMainFrame || errorCode === -3 /* ERR_ABORTED: the page stays */) return;
+            winde.loadFailed = true;
+            if (errorCode === -102 /* ERR_CONNECTION_REFUSED */ && !retried) {
+                retried = true;
                 setTimeout(() => {
                     if (!winde.isDestroyed()) {
                         winde.loadURL(iURL);

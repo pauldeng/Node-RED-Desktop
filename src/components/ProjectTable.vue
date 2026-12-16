@@ -70,9 +70,23 @@
         </template>
 
         <template #item.description="{ item }">
-          <span :title="item.description">
-            {{ formatDescription(item.description) }}
-          </span>
+          <div class="text-truncate" :title="item.description">{{ item.description }}</div>
+        </template>
+
+        <template #item.actions="{ item }">
+          <div class="row-actions">
+            <v-btn size="small" variant="tonal" prepend-icon="mdi-monitor"
+              :disabled="item.projectsStatus.text !== 'running'" @click="openProjectAction('open_editor', item)">
+              Open editor
+            </v-btn>
+            <v-btn v-if="item.projectsStatus.text === 'stopped'" size="small" class="row-toggle" color="green"
+              prepend-icon="mdi-play" @click="startProject(item)">
+              Start
+            </v-btn>
+            <v-btn v-else size="small" class="row-toggle" color="red" prepend-icon="mdi-stop" @click="stopProject(item)">
+              Stop
+            </v-btn>
+          </div>
         </template>
 
       </v-data-table>
@@ -82,7 +96,7 @@
 
   <!-- Dialog de edição -->
   <ProjectDialog v-model:model-value="dialog" :project="selectedProject" :title="dialogTitle"
-    :submitLabel="dialogSubmitLabel" :readonlyName="false" :submitType="dialogSubmitType" @save="onDialogSave" />
+    :submitLabel="dialogSubmitLabel" :readonlyName="false" :submitType="dialogSubmitType" @delete="confirmDelete(selectedProject)" />
 
   <!-- Menu de contexto -->
   <ProjectContextMenu
@@ -94,14 +108,15 @@
   />
 
   <!-- Modal de confirmação de exclusão -->
-  <v-dialog v-model="deleteDialog" max-width="420">
+  <v-dialog v-model="deleteDialog" max-width="520">
     <v-card class="pa-4">
       <v-card-title class="text-h6 font-weight-bold">
         Confirm Deletion
       </v-card-title>
       <v-card-text>
-        Are you sure you want to delete the project
-        <strong>{{ selectedToDelete?.name }}</strong>?
+        <p>Are you sure you want to delete the project <strong>{{ selectedToDelete?.name }}</strong>?</p>
+        <p class="mt-3">This also deletes all its files and flows. You cannot undo this. The folder is:</p>
+        <p class="delete-folder">{{ selectedToDelete?.settings.userDir }}</p>
       </v-card-text>
       <v-card-actions class="justify-end">
         <v-btn color="grey" @click="deleteDialog = false">
@@ -142,8 +157,9 @@ import ProjectContextMenu from "@/components/ProjectContextMenu.vue";
 const headers = [
   { title: "", key: "select", sortable: false, width: "48px" },
   { title: "Name", key: "name" },
-  { title: "Description", key: "description" },
+  { title: "Description", key: "description", width: "100%", cellProps: { class: "description-cell" } },
   { title: "Port", key: "uiPort" },
+  { title: "", key: "actions", sortable: false },
 ];
 
 var projects = ref([]);
@@ -323,6 +339,7 @@ function confirmDelete(item) {
 
 function confirmDeleteYes() {
   if (!selectedToDelete.value) return;
+  dialog.value = false;
   deleteProject(selectedToDelete.value);
   deleteDialog.value = false;
   selectedToDelete.value = null;
@@ -451,20 +468,6 @@ function getStatusData(iName, iPayload) {
   };
 }
 
-function onDialogSave(updated) {
-  if (updated.id == null) {
-    const maxId = projects.value.reduce((acc, p) => Math.max(acc, p.id ?? 0), 0);
-    updated.id = maxId + 1;
-    projects.value.push({ ...updated });
-  } else {
-    const idx = projects.value.findIndex((p) => p.id === updated.id);
-    if (idx !== -1) {
-      projects.value[idx] = { ...projects.value[idx], ...updated };
-    }
-  }
-  dialog.value = false;
-}
-
 function startSelected() {
   const selectedProjects = projects.value.filter(p =>
     selected.value.includes(p.id)
@@ -564,11 +567,6 @@ function openProjectAction(action, item) {
   window.api.post("/ctl_project_windows_openEditor", payload);
 }
 
-function formatDescription(desc) {
-  if (!desc) return "";
-  return desc.length > 20 ? desc.slice(0, 20) + "..." : desc;
-}
-
 //checkbox
 function toggleAll(value) {
   if (value) {
@@ -593,6 +591,25 @@ function toggleAll(value) {
   width: 950px;
   table-layout: fixed;
   white-space: nowrap;
+}
+
+/* The column takes the remaining width, and its text does not make it wider. */
+:deep(.description-cell) {
+  max-width: 0;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.row-toggle {
+  width: 88px;
+}
+
+.delete-folder {
+  overflow-wrap: anywhere;
+  font-family: monospace;
 }
 
 .name-chip {
