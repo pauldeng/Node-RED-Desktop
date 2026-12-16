@@ -195,7 +195,7 @@ class ControlProject {
                 throw new Error(`The project is not in the list now, but its folder could not be deleted: ${userDir}`);
             }
 
-            Logger.info(`${iPayload.name} delete`)
+            Logger.info(`${name} delete`)
             return { "status": true }
 
         } catch (error) {
