@@ -206,6 +206,8 @@ const local = reactive({
   description: "",
   version: "0.0.1",
   projectsStatus: null,
+  gitFolder: "",
+  git: {}, // the result of "Open Git folder" for a new project
   settings: {
     flowFile: "",
     httpAdminRoot: "",
@@ -427,7 +429,7 @@ async function validate() {
     ok = false;
   }
 
-  if (!fileNameRegex.test(local.settings.flowFile)) {
+  if (!local.gitFolder && !fileNameRegex.test(local.settings.flowFile)) {
     errors.flowFile.push("Invalid file name.");
     ok = false;
   }
@@ -540,6 +542,7 @@ async function onSave() {
   }
 
   if (payloadAddProject.status === false) {
+    if (payloadAddProject.field) errors[payloadAddProject.field] = [payloadAddProject.message];
     notify.error(payloadAddProject.message || "Failed to save project.");
     return;
   }

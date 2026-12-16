@@ -1,4 +1,25 @@
-import Settings_file from "../services/Settings_file.js";
+import { app, powerSaveBlocker } from 'electron';
+import Settings_file, { isPortable } from "../services/Settings_file.js";
+
+// "Start when I sign in": only for the portable copy on Windows.
+function setLoginItem(openAtLogin) {
+  if (process.platform === 'win32' && isPortable && app.isPackaged) app.setLoginItemSettings({ openAtLogin });
+}
+
+let awake = null;
+function setKeepAwake(keepAwake) {
+  if (keepAwake && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!keepAwake && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
+export async function applySystemOptions() {
+  const { openAtLogin, keepAwake } = (await Settings_file.getFile()).app;
+  if (openAtLogin) setLoginItem(true); // The user can move the app folder, so the path in Windows can be old.
+  setKeepAwake(keepAwake === true);
+}
 
 class RedudancySettings {
   
@@ -16,9 +37,15 @@ class RedudancySettings {
   }
 
   async set_startupProjectWindow(iPayload) {
-    await Settings_file.update(settings_file => {
-      settings_file.app.theme = iPayload.app.theme || "dark";
-      settings_file.app.checkVersions = iPayload.app.checkVersions !== false;
+    const openAtLogin = iPayload.app.openAtLogin === true;
+    const keepAwake = iPayload.app.keepAwake === true;
+    const changed = await Settings_file.update(settings_file => {
+      const { app } = settings_file;
+      const changed = openAtLogin !== (app.openAtLogin === true);
+      app.openAtLogin = openAtLogin;
+      app.keepAwake = keepAwake;
+      app.theme = iPayload.app.theme || "dark";
+      app.checkVersions = iPayload.app.checkVersions !== false;
 
       settings_file.app.startupProjectWindow = {
         enabled: iPayload.app.startupProjectWindow.enabled,
@@ -26,7 +53,10 @@ class RedudancySettings {
         id: iPayload.app.startupProjectWindow.id,
         url: iPayload.app.startupProjectWindow.url,
       };
+      return changed;
     });
+    if (changed) setLoginItem(openAtLogin);
+    setKeepAwake(keepAwake);
   }
 
   async set_ServiceSettings(iPayload) {

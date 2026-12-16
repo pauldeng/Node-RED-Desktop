@@ -7,6 +7,7 @@ import { app } from "electron";
 
 import ElectronWindow from "../electron/ElectronWindow.js";
 import Logger from "../Logger.js";
+import { prepareGit } from "../GitFolder.js";
 
 const MAX_RETRIES = 5;
 const BASE_DELAY_MS = 2000;
@@ -113,6 +114,7 @@ class ChildProcessManagerRED {
     worker.name = project.name;
 
     Logger.info(`start fork Node-RED: ${project.name} - ${project.id}`);
+    await prepareGit(project);
     const logs = path.join(project.settings.userDir, 'logs');
     await Settings_file.Createfolder(logs);
 

@@ -3,7 +3,7 @@
     <v-card class="pa-4 project-card">
     <div class="transfer-hint mb-4">Archives contain project files and selected settings. Stop projects before replacing them. Changes to redundancy and service settings require an application restart or service reinstallation to take effect.</div>
     <v-alert v-if="skippedLinks.length" type="warning" variant="tonal" class="mb-4" closable @click:close="skippedLinks = []">
-      Export completed. Circular links were skipped and will not be restored:
+      Export completed. Links to Git folders and circular links were skipped and will not be restored:
       <ul class="ml-6"><li v-for="link in skippedLinks" :key="link">{{ link }}</li></ul>
     </v-alert>
     <div class="table-actions">
@@ -92,7 +92,7 @@ async function exportArchive() {
   Object.assign(progress, { operation: 'export', percent: 0, stage: 'Preparing export' });
   skippedLinks.value = [];
   busy.value = true;
-  try { const result = await window.api.post('/transfer/export', { projects: [...exportSelection.projects], groups: [...exportSelection.groups] }); if (!result.status) notify.error(result.message); else if (!result.canceled) { exportDialog.value = false; skippedLinks.value = result.skippedLinks || []; if (skippedLinks.value.length) notify.warning('Export completed with skipped circular links.'); else notify.success('Archive exported successfully.'); } }
+  try { const result = await window.api.post('/transfer/export', { projects: [...exportSelection.projects], groups: [...exportSelection.groups] }); if (!result.status) notify.error(result.message); else if (!result.canceled) { exportDialog.value = false; skippedLinks.value = result.skippedLinks || []; if (skippedLinks.value.length) notify.warning('Export completed with skipped links.'); else notify.success('Archive exported successfully.'); } }
   catch (error) { notify.error(error.message); } finally { busy.value = false; }
 }
 async function inspect() {

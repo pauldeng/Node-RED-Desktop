@@ -77,6 +77,9 @@ function sanitizePackageName(name) {
   // Creat settings and read
   const settings_read = jsonParam.settings.settings;
 
+  // The app saves the paths in its own folder as relative paths.
+  if (settings_read.fileWorkingDirectory) settings_read.fileWorkingDirectory = path.resolve(execPath, settings_read.fileWorkingDirectory);
+
   // Update/create package.json in userDir to match current settings name, description, and version
   try {
     const userDir = settings_read.userDir;
@@ -122,8 +125,8 @@ function sanitizePackageName(name) {
 
   if (jsonParam.settings.settings.https?.enabled === true) {
     const https_settings = {
-      key: fs.readFileSync(jsonParam.settings.settings.https.key),
-      cert: fs.readFileSync(jsonParam.settings.settings.https.cert),
+      key: fs.readFileSync(path.resolve(execPath, settings_read.https.key)),
+      cert: fs.readFileSync(path.resolve(execPath, settings_read.https.cert)),
     };
 
     server = https.createServer(https_settings, app);

@@ -1,10 +1,12 @@
-import Settings_file from "../services/Settings_file.js";
+import Settings_file, { saveRelativePaths } from "../services/Settings_file.js";
 import path from 'path';
+import net from 'node:net';
 import { app, BrowserWindow } from 'electron';
 import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
 import { allowedName, checkStaticFolder, equalName, ownFolder } from '../services/ProjectTransfer.js';
+import { openGitFolder } from '../services/GitFolder.js';
 import { randomUUID } from 'crypto';
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 import Logger from "../services/Logger.js";
@@ -28,6 +30,19 @@ function hasDuplicateUsernames(users) {
     return false;
 }
 
+const canListen = (port) => new Promise(resolve => {
+    const server = net.createServer().once("error", () => resolve(false)).listen(port, () => server.close(() => resolve(true)));
+});
+
+async function checkPort(port, others) {
+    const uses = (number) => others.find(p => Number(p.uiPort) === number);
+    if (!uses(port)) return;
+
+    let free = 1880;
+    while (uses(free) || !await canListen(free)) free++;
+    throw Object.assign(new Error(`The project "${uses(port).name}" uses port ${port}. Port ${free} is free.`), { field: "uiPort" });
+}
+
 // Applies the form's own fields to a project and keeps everything else it contains.
 function applyForm(project, form, adminAuth) {
     const uiPort = Number(form.uiPort);
@@ -38,7 +53,7 @@ function applyForm(project, form, adminAuth) {
     const old = project.settings ?? {};
     const next = form.settings;
 
-    return {
+    const result = {
         ...project,
         "description": form.description ?? "",
         "version": form.version ?? "0.0.1",
@@ -58,7 +73,7 @@ function applyForm(project, form, adminAuth) {
                 "file": { module: 'localfilesystem' }
             },
             ...old,
-            "flowFile": next.flowFile,
+            "flowFile": project.gitFolder ? old.flowFile : next.flowFile,
             "httpAdminRoot": next.httpAdminRoot,
             "httpNodeRoot": next.httpNodeRoot,
             "uiPort": uiPort,
@@ -66,8 +81,9 @@ function applyForm(project, form, adminAuth) {
             "editorTheme": {
                 "tours": false,
                 ...old.editorTheme,
+                "theme": next.editorTheme.theme?.trim() || undefined, // an empty field removes it
                 "page": { ...old.editorTheme?.page, "title": next.editorTheme.page.title },
-                "projects": { ...old.editorTheme?.projects, "enabled": next.editorTheme.projects.enabled }
+                "projects": { ...old.editorTheme?.projects, "enabled": project.gitFolder ? true : next.editorTheme.projects.enabled }
             },
             "userDir": path.join(diretorioExecucao, "Node-RED", project.name),
             "StaticPatch": path.resolve(diretorioExecucao, next.StaticFolder || "static"),
@@ -88,6 +104,8 @@ function applyForm(project, form, adminAuth) {
             }
         }
     };
+    saveRelativePaths(result.settings);
+    return result;
 }
 
 async function readAdminAuth(form) {
@@ -117,16 +135,23 @@ class ControlProject {
             await checkStaticFolder(iPayload.settings.StaticFolder);
             const id = randomUUID();
 
-            await Settings_file.update(settings => {
+            await Settings_file.update(async settings => {
                 if (!allowedName(iPayload.name)) {
                     throw new Error("This project name is not permitted. Use a different name.");
                 }
                 if (settings.projects.some(p => equalName(p.name, iPayload.name))) {
                     throw new Error("Project name already exists.");
                 }
-                ownFolder(iPayload.name, settings.projects);
+                const folder = ownFolder(iPayload.name, settings.projects);
 
-                settings.projects.push(applyForm({ "name": iPayload.name, id, "settings": { "uiHost": "127.0.0.1" } }, iPayload, adminAuth));
+                const project = applyForm({ "name": iPayload.name, id, "settings": { "uiHost": "127.0.0.1", "fileWorkingDirectory": folder } }, iPayload, adminAuth);
+                await checkPort(project.uiPort, settings.projects);
+                if (iPayload.gitFolder) { // last, because it can change package.json
+                    Object.assign(project.settings, await openGitFolder(iPayload, settings.projects));
+                    project.settings.editorTheme.projects.enabled = true;
+                    project.gitFolder = iPayload.gitFolder;
+                }
+                settings.projects.push(project);
             });
 
             if (iPayload.autoStart == true) {
@@ -139,7 +164,7 @@ class ControlProject {
 
         } catch (error) {
             Logger.error(`Could not create project: ${error}`)
-            return { "status": false, "message": error.message }
+            return { "status": false, "message": error.message, "field": error.field }
         }
     }
 
@@ -148,13 +173,15 @@ class ControlProject {
             const adminAuth = await readAdminAuth(iPayload);
             await checkStaticFolder(iPayload.settings.StaticFolder);
 
-            await Settings_file.update(settings => {
+            await Settings_file.update(async settings => {
                 const index = settings.projects.findIndex(p => p.id === iPayload.id);
                 if (index === -1) {
                     throw new Error("Project not found.");
                 }
 
-                settings.projects[index] = applyForm(settings.projects[index], iPayload, adminAuth);
+                const project = applyForm(settings.projects[index], iPayload, adminAuth);
+                await checkPort(project.uiPort, settings.projects.toSpliced(index, 1));
+                settings.projects[index] = project;
             });
 
             Logger.info(`${iPayload.name} update`)
@@ -163,7 +190,7 @@ class ControlProject {
 
         } catch (error) {
             Logger.error(`Could not update project: ${error}`)
-            return { "status": false, "message": error.message }
+            return { "status": false, "message": error.message, "field": error.field }
         }
     }
 

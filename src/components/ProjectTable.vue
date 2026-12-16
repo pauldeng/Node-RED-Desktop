@@ -114,8 +114,14 @@
       </v-card-title>
       <v-card-text>
         <p>Are you sure you want to delete the project <strong>{{ selectedToDelete?.name }}</strong>?</p>
-        <p class="mt-3">This also deletes all its files and flows. You cannot undo this. The folder is:</p>
+        <p v-if="selectedToDelete?.gitFolder" class="mt-3">
+          Your Git folder and its flows stay: {{ selectedToDelete.gitFolder }}. This deletes only the other files of the project. You cannot undo this. The folder is:
+        </p>
+        <p v-else class="mt-3">This also deletes all its files and flows. You cannot undo this. The folder is:</p>
         <p class="delete-folder">{{ selectedToDelete?.settings.userDir }}</p>
+        <p v-if="!selectedToDelete?.gitFolder && selectedToDelete?.settings.editorTheme?.projects?.enabled" class="mt-3">
+          It contains the Git clones that you made in the editor, with the work that you did not push.
+        </p>
       </v-card-text>
       <v-card-actions class="justify-end">
         <v-btn color="grey" @click="deleteDialog = false">

@@ -2,10 +2,11 @@ import { ipcMain, BrowserWindow, app, dialog } from 'electron';
 
 import ChildProcessManagerRED from "../services/childProcess/ChildProcessManagerRED.js";
 import ControlProject from "../model/ControlProject.js";
-import Settings_file from "../services/Settings_file.js"
+import Settings_file, { isPortable } from "../services/Settings_file.js"
 
 import Project_openElectronWindow from "../model/Project_openElectronWindow.js"
 import ProjectLog from "../model/ProjectLog.js";
+import { gitInstalled, inspectGitFolder } from "../services/GitFolder.js";
 import ReorderProject from "../model/ReorderProject.js";
 import ProjectShortcut from "../model/ProjectShortcut.js";
 
@@ -28,7 +29,8 @@ export function registerProjectRoutes() {
     const settings = await Settings_file.getFile();
     return {
       ...settings,
-      appVersion: app.getVersion()
+      appVersion: app.getVersion(),
+      isPortable
     };
   })
 
@@ -114,6 +116,16 @@ export function registerProjectRoutes() {
         return { status: true, canceled: false, folderPath: result.filePaths[0] };
       }
       return { status: true, canceled: true, folderPath: null };
+    } catch (error) {
+      return { status: false, message: error.message };
+    }
+  });
+
+  ipcMain.handle('GET:/git', gitInstalled);
+
+  ipcMain.handle('POST:/git/inspect', async (event, { folder, flowFile }) => {
+    try {
+      return { status: true, ...await inspectGitFolder(folder, flowFile) };
     } catch (error) {
       return { status: false, message: error.message };
     }

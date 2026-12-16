@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import Settings from './Settings_file.js';
+import Settings, { saveRelativePaths } from './Settings_file.js';
 import { isWebUrl } from './electron/ElectronWindow.js';
 import Workers from './childProcess/ChildProcessManagerRED.js';
 import Logger from './Logger.js';
@@ -53,7 +53,7 @@ export function ownFolder(name, others) {
   return path.join(nodeDir, name);
 }
 
-const isIn = (folder, item) => {
+export const isIn = (folder, item) => {
   const relative = path.relative(folder, item);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
@@ -68,10 +68,15 @@ async function realPath(item) {
   }
 }
 
+// The folder contains the Node-RED folder of this app, or is in it.
+export async function sharesAppData(folder) {
+  const target = await realPath(path.resolve(root(), folder)), data = await realPath(path.join(root(), 'Node-RED'));
+  return isIn(target, data) || isIn(data, target);
+}
+
 // Node-RED gives static files to all users before the login.
 export async function checkStaticFolder(folder) {
-  const target = await realPath(path.resolve(root(), folder || 'static')), data = await realPath(path.join(root(), 'Node-RED'));
-  if (isIn(target, data) || isIn(data, target)) throw new Error(`All users can read the static folder without a login. It must not contain the Node-RED folder or be in it: ${folder}`);
+  if (await sharesAppData(folder || 'static')) throw new Error(`All users can read the static folder without a login. It must not contain the Node-RED folder or be in it: ${folder}`);
 }
 
 async function resolveDirectory(source, ancestors) {
@@ -82,6 +87,9 @@ async function resolveDirectory(source, ancestors) {
   next.add(key);
   return next;
 }
+
+// An export does not follow the link to a Git folder, as it does not follow a circular link.
+const gitFolderOf = async project => project.gitFolder ? await resolveDirectory(project.gitFolder, new Set()) : new Set();
 
 async function copyDirectory(source, destination, signal, onFile, ancestors = new Set(), skippedLinks = []) {
   ensureActive(signal);
@@ -164,8 +172,8 @@ function compare(incoming, current) {
   return {
     projects: incoming.projects.map(project => {
       const matches = current.projects.filter(p => p.id === project.id || equalName(p.name, project.name));
-      const { StaticFolder, https } = project.settings;
-      const outside = [StaticFolder, https?.key, https?.cert].filter(item => item && !isIn(root(), path.resolve(root(), item)));
+      const { StaticFolder, fileWorkingDirectory, https } = project.settings;
+      const outside = [StaticFolder, fileWorkingDirectory, https?.key, https?.cert].filter(item => item && !isIn(root(), path.resolve(root(), item)));
       return { id: project.id, name: project.name, outside, incoming: project, existing: matches, conflict: matches.length > 0 };
     }),
     groups: groups.filter(key => groupValue(incoming, key) !== undefined).map(key => ({ key, incoming: groupValue(incoming, key), existing: groupValue(current, key) ?? null, conflict: JSON.stringify(groupValue(incoming, key)) !== JSON.stringify(groupValue(current, key)) }))
@@ -210,11 +218,11 @@ class ProjectTransfer {
       validateSettings(data);
       let total = 0, copied = 0;
       const skippedLinks = [], outside = [];
-      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal, new Set(), outside);
+      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal, await gitFolderOf(p), outside);
       if (outside.length && !await confirmLinks(outside)) return { status: true, canceled: true };
       for (const p of selected) {
         if (!/^[a-zA-Z0-9_-]+$/.test(p.id)) throw new Error('Invalid project ID.');
-        await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), new Set(), skippedLinks);
+        await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), await gitFolderOf(p), skippedLinks);
       }
       ensureActive(signal);
       report(30, 'Compressing archive');
@@ -249,7 +257,7 @@ class ProjectTransfer {
   }
 
   async apply(file, selection, token, archiveHash, signal, report = () => {}) {
-    let temp; const moved = []; let committed = false; let rollbackFailed = false;
+    let temp; const moved = []; let committed = false; let keepTemp = false;
     try {
       temp = await fs.mkdtemp(path.join(root(), 'Node-RED', '.nrd-import-'));
       report(0, 'Checking archive');
@@ -269,7 +277,8 @@ class ProjectTransfer {
         const matches = selected.flatMap(p => current.projects.filter(q => q.id === p.id || equalName(q.name, p.name)));
         if (new Set(matches.map(p => p.id)).size !== matches.length) throw new Error('Multiple imported projects conflict with the same current project.');
         const running = await Workers.getStatus();
-        if (matches.some(p => running.some(w => w.id === p.id))) throw new Error('Stop the projects being replaced before importing.');
+        if (matches.some(p => running.some(w => w.id === p.id && w.state !== 'failed'))) throw new Error('Stop the projects being replaced before importing.');
+        for (const p of matches) await Workers.stopWorker(p.id); // A failed project must not try again during the import.
         const others = current.projects.filter(p => !matches.includes(p));
         for (const p of selected) {
           const target = ownFolder(p.name, others);
@@ -288,6 +297,7 @@ class ProjectTransfer {
           moved.push({ from: target });
           p.settings.userDir = target;
           p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
+          saveRelativePaths(p.settings);
         }
         current.projects = [...others, ...selected];
         for (const key of chosenGroups) { if (key === 'redundancy') current.redundancy = incoming.redundancy; else current.app[key] = incoming.app[key]; }
@@ -296,13 +306,14 @@ class ProjectTransfer {
         ensureActive(signal);
       });
       committed = true;
+      for (const { backup } of moved) if (backup && !(await Settings.deleteFolder(backup)).status) keepTemp = true;
       report(100, 'Import complete');
       return { status: true };
     } catch (error) {
       Logger.error(error);
-      if (!committed) for (const item of moved.reverse()) { try { if (item.backup) await fs.rename(item.backup, item.from); else await fs.rm(item.from, { recursive: true, force: true }); } catch (rollbackError) { rollbackFailed = true; Logger.error(rollbackError); return { status: false, message: `Rollback failed. Recovery files: ${temp}. ${rollbackError.message}` }; } }
+      if (!committed) for (const item of moved.reverse()) { try { if (item.backup) await fs.rename(item.backup, item.from); else await fs.rm(item.from, { recursive: true, force: true }); } catch (rollbackError) { keepTemp = true; Logger.error(rollbackError); return { status: false, message: `Rollback failed. Recovery files: ${temp}. ${rollbackError.message}` }; } }
       return { status: false, message: error.message };
-    } finally { if (temp && !rollbackFailed) await fs.rm(temp, { recursive: true, force: true }); }
+    } finally { if (temp && !keepTemp) await fs.rm(temp, { recursive: true, force: true }); }
   }
 }
 export default new ProjectTransfer();

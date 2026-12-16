@@ -128,6 +128,8 @@ export default async function () {
         const { maximized, ...bounds } = readPlace();
         const win = mainWindow = new BrowserWindow({
             ...bounds,
+            // Windows: the tab row of the page is the title bar. The page gives its colour.
+            ...(process.platform === "win32" && { titleBarStyle: "hidden", titleBarOverlay: { color: "#212121", symbolColor: "#FFFFFF", height: 36 } }),
             show: false,
             backgroundColor: light ? "#FFFFFF" : "#121212",
             webPreferences: {
@@ -135,6 +137,11 @@ export default async function () {
                 contextIsolation: true,
                 preload: path.join(__dirname, "windowMain_Preload.js"),
             },
+        });
+
+        win.webContents.on("did-change-theme-color", (event, color) => {
+            if (process.platform !== "win32" || !color) return;
+            win.setTitleBarOverlay({ color, symbolColor: parseInt(color.slice(1, 3), 16) < 128 ? "#FFFFFF" : "#000000" });
         });
 
         ElectronWindow.warnBeforeUnload(win);

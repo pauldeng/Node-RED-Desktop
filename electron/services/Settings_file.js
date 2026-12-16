@@ -1,12 +1,26 @@
 // Settings_file.js
 import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'path';
 import { app } from 'electron';
 import Logger from './Logger.js';
 import { randomUUID, X509Certificate } from 'node:crypto';
+import { isIn } from './ProjectTransfer.js';
 
 const diretorioExecucao = path.dirname(app.getPath('exe'));
+
+// The installer puts its uninstaller beside the app.
+export const isPortable = !existsSync(path.join(diretorioExecucao, 'unins000.exe'));
+
+// Paths in the app folder are saved relative to it, so that the user can move the folder.
+export function saveRelativePaths(settings) {
+  const relative = file => file && isIn(diretorioExecucao, path.resolve(diretorioExecucao, file))
+    ? path.relative(diretorioExecucao, path.resolve(diretorioExecucao, file)) || '.'
+    : file;
+  settings.StaticFolder = relative(settings.StaticFolder);
+  settings.fileWorkingDirectory = relative(settings.fileWorkingDirectory);
+  if (settings.https) Object.assign(settings.https, { key: relative(settings.https.key), cert: relative(settings.https.cert) });
+}
 
 // Caminho para o arquivo JSON na raiz do projeto
 const filePath = path.join(diretorioExecucao, 'Node-RED', 'settings.json');
@@ -33,7 +47,7 @@ async function retryLocked(fn) {
 }
 
 // A power failure leaves the old file or the new file, never a part of one.
-async function replaceFile(file, content) {
+export async function replaceFile(file, content) {
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temp, content, { flag: 'wx', flush: true });
@@ -72,6 +86,7 @@ class Settings_file {
 
       element.settings.userDir = projectPath;
       element.settings.StaticPatch = staticPath;
+      saveRelativePaths(element.settings);
     });
 
     await this.WriteFile(settings_file);
@@ -146,7 +161,7 @@ class Settings_file {
 
     return this.#cachedSettings.projects.some(({ settings: { https } }) => {
       try {
-        return https?.enabled === true && new X509Certificate(readFileSync(https.cert)).raw.equals(new X509Certificate(data).raw);
+        return https?.enabled === true && new X509Certificate(readFileSync(path.resolve(diretorioExecucao, https.cert))).raw.equals(new X509Certificate(data).raw);
       } catch {
         return false; // a certificate that cannot be read
       }
@@ -164,6 +179,9 @@ class Settings_file {
 
   async deleteFolder(ipatch) {
     try {
+      // Remove the links to Git folders first: the delete must never go into a folder of the user.
+      const links = (await fs.readdir(path.join(ipatch, 'projects'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isSymbolicLink());
+      for (const link of links) await fs.unlink(path.join(ipatch, 'projects', link.name));
       await fs.rm(ipatch, { recursive: true, force: true });
       return { status: true };
     } catch (err) {
@@ -237,6 +255,7 @@ class Settings_file {
                 tours: true
               },
               userDir: NodeRedPath,
+              fileWorkingDirectory: path.join(diretorioExecucao, 'Node-RED', 'Main'),
               StaticPatch: StaticPatch,
               functionGlobalContext: {},
               adminAuth: null,

@@ -56,6 +56,8 @@ export class App {
     app.name = t.name.replace(/\W+/g, '-').slice(0, 60);
     app.dir = fs.mkdtempSync(path.join(repo, 'build/e2e/app-'));
     app.data = path.join(app.dir, 'Node-RED');
+    app.profile = path.join(app.dir, 'profile');
+    app.profileArgs = [`--user-data-dir=${app.profile}`]; // empty: the app selects its own folder
     app.settingsPath = path.join(app.data, 'settings.json');
     // Hard links: quick, and they use no disk space. chrome-sandbox belongs to root, so it cannot be linked.
     const entries = fs.readdirSync(source).filter(name => !['chrome-sandbox', 'Node-RED'].includes(name));
@@ -89,7 +91,7 @@ export class App {
   // Starts the app. With `args`, this is also how a desktop shortcut calls a running app.
   launch(...args) {
     const exe = path.join(this.dir, packaged ? 'NodeRedDesktop' : 'electron');
-    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', `--user-data-dir=${this.dir}/profile`, '--remote-debugging-port=0', '--host-resolver-rules=MAP api.github.com ~NOTFOUND', '--proxy-server=direct://', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', ...this.profileArgs, '--remote-debugging-port=0', '--host-resolver-rules=MAP api.github.com ~NOTFOUND', '--proxy-server=direct://', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { this.log += data; });
     child.exited = new Promise(resolve => child.once('exit', resolve));
     return child;
@@ -98,11 +100,11 @@ export class App {
   async start(...args) {
     this.log = '';
     const icons = this.icons;
-    fs.rmSync(path.join(this.dir, 'profile/DevToolsActivePort'), { force: true });
+    fs.rmSync(path.join(this.profile, 'DevToolsActivePort'), { force: true });
     this.main = this.launch(...args);
     await until('the app starts', () => this.log.includes('application started') && this.icons > icons);
     // Keep it: each later launch() writes its own port to this file.
-    this.port = fs.readFileSync(path.join(this.dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0];
+    this.port = fs.readFileSync(path.join(this.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
   }
 
   // Quits as the desktop does at sign-out.
@@ -252,6 +254,12 @@ x.XSendEvent(d, L(${id}), 0, L(0), c.byref(e)); x.XSync(d, 0)`], { env: this.env
     this.xdotool('key', 'ctrl+a');
     this.xdotool('type', '--delay', '15', text);
     await sleep(150);
+  }
+
+  // The selector of the field with this label.
+  async field(label) {
+    const id = await until(`the field ${label}`, () => this.read(`[...document.querySelectorAll('label')].findLast(e => e.htmlFor && e.textContent === ${JSON.stringify(label)})?.htmlFor`));
+    return `[id="${id}"]`;
   }
 
   key(name) { this.xdotool('key', name); return sleep(150); }

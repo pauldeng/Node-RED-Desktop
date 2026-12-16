@@ -1,12 +1,7 @@
 import { app, dialog, net, shell } from 'electron';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import pkg from '../../package.json' with { type: 'json' };
-import Settings_file from './Settings_file.js';
+import Settings_file, { isPortable } from './Settings_file.js';
 import Logger from './Logger.js';
-
-// The installer puts its uninstaller beside the app.
-const isPortable = !existsSync(path.join(path.dirname(app.getPath('exe')), 'unins000.exe'));
 
 // Asks GitHub for the latest release, and tells the user if it is new.
 export default async function () {
