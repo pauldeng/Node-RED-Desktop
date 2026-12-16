@@ -130,7 +130,7 @@ Node-RED-Desktop/
 │   └── Node-Red-Installer.iss  # Inno Setup script for Windows installer
 ├── bin/                        # External binaries copied beside the packaged executable
 │   ├── WinSW/                  # WinSW binary + generated XML config (runtime)
-│   └── 7zip/                   # 7-Zip executable and DLLs
+│   └── 7zip/                   # 7-Zip executable
 ├── .github/workflows/          # test.yml: the CI tier. release.yml: a draft release for a version tag
 ├── build/                      # electron-packager output and test data (gitignored)
 ├── dist/                       # Vite production build output
