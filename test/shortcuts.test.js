@@ -14,9 +14,9 @@ test('a shortcut finds a project by ID or name, and an unknown project starts an
   await app.start();
 
   // As a desktop shortcut does: call the app again while it runs.
-  const shortcut = async (...args) => { app.log = ''; await app.launch(...args).exited; };
+  const shortcut = (...args) => { app.log = ''; app.launch(...args); };
   const refused = async (name, ...args) => {
-    await shortcut('--project', name, ...args);
+    shortcut('--project', name, ...args);
     await until('the error', () => app.log.includes(`Project "${name}" not found`));
     await app.focus();
     await app.screenshot(`shortcut-unknown${args[0] ?? ''}`);
@@ -30,14 +30,14 @@ test('a shortcut finds a project by ID or name, and an unknown project starts an
   assert.equal(await answers(onePort), false);
   assert.equal(await answers(twoPort), false);
 
-  await shortcut('--project', 'one', '--start');
+  shortcut('--project', 'one', '--start');
   await until('One starts', () => answers(onePort));
   await refused('Old name', '--stop');
   assert.equal(await answers(onePort), true);
 
-  await shortcut('--project', 'id-Two', '--start');
+  shortcut('--project', 'id-Two', '--start');
   await until('Two starts', () => answers(twoPort));
-  await shortcut('--project', 'id-Two', '--stop');
+  shortcut('--project', 'id-Two', '--stop');
   await until('Two stops', async () => !await answers(twoPort));
   assert.equal(await answers(onePort), true);
 });
