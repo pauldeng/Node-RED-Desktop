@@ -165,54 +165,17 @@ class CommandLineService {
   }
 
   /**
-   * Locates a project by:
-   * 1. Exact name match
-   * 2. Case-insensitive name match
-   * 3. ID match
-   * 4. Index match (e.g. "project0" -> 0, "0", "1")
-   * 5. Fallback to first project in settings
+   * Finds a project by ID, exact name, or case-insensitive name.
+   * There is no other match: a shortcut must never act on a different project.
    *
-   * @param {string} projectName
+   * @param {string} value
    * @param {object} settings
-   * @returns {object | null}
+   * @returns {object | undefined}
    */
-  findProject(projectName, settings) {
-    if (!settings || !Array.isArray(settings.projects) || settings.projects.length === 0) {
-      return null;
-    }
-
-    if (!projectName) {
-      return settings.projects[0];
-    }
-
-    const trimmed = projectName.trim();
-
-    // 1. Exact name match
-    let project = settings.projects.find(p => p.name === trimmed);
-    if (project) return project;
-
-    // 2. Case-insensitive name match
-    const lower = trimmed.toLowerCase();
-    project = settings.projects.find(p => (p.name || '').toLowerCase() === lower);
-    if (project) return project;
-
-    // 3. Match by ID
-    project = settings.projects.find(p => p.id === trimmed);
-    if (project) return project;
-
-    // 4. Match index like "project0" -> index 0, "project1" -> index 1, "0", "1"
-    const indexMatch = trimmed.match(/^(?:project)?(\d+)$/i);
-    if (indexMatch) {
-      const idx = parseInt(indexMatch[1], 10);
-      if (settings.projects[idx]) {
-        Logger.info(`CommandLineService: Matched "${projectName}" to project at index ${idx} ("${settings.projects[idx].name}")`);
-        return settings.projects[idx];
-      }
-    }
-
-    // 5. Fallback: return the first project so a window always opens
-    Logger.info(`CommandLineService: Project "${projectName}" not found. Falling back to "${settings.projects[0].name}"`);
-    return settings.projects[0];
+  findProject(value, { projects = [] }) {
+    return projects.find(p => p.id === value)
+      ?? projects.find(p => p.name === value)
+      ?? projects.find(p => p.name?.toLowerCase() === value.toLowerCase());
   }
 
   /**
@@ -278,7 +241,7 @@ class CommandLineService {
    */
   async openProjectFromArgs(parsedArgs) {
     try {
-      if (!parsedArgs || !parsedArgs.hasProject || !parsedArgs.project) {
+      if (!parsedArgs?.hasProject) {
         return false;
       }
 
@@ -286,7 +249,13 @@ class CommandLineService {
       const project = this.findProject(parsedArgs.project, settings);
 
       if (!project) {
-        Logger.error(`CommandLineService: No projects found in settings.json`);
+        Logger.error(`CommandLineService: Project "${parsedArgs.project}" not found`);
+        await dialog.showMessageBox({
+          type: "error",
+          title: "Node-RED-Desktop",
+          message: `Project "${parsedArgs.project}" not found.`,
+          detail: "Nothing was started or stopped. If the project was renamed or deleted, create the shortcut again."
+        });
         return false;
       }
 
@@ -349,14 +318,15 @@ class CommandLineService {
   /**
    * Main entrypoint to parse arguments and open the corresponding project window
    * @param {string[]} [argv=process.argv]
-   * @returns {Promise<boolean>} returns true if CLI project parameters were present and processed
+   * @returns {Promise<boolean>} true if the arguments name a project, also after an error: the caller must then open nothing else
    */
   async handleArgs(argv = process.argv) {
     const parsed = this.parseArgs(argv);
     if (!parsed.hasProject) {
       return false;
     }
-    return await this.openProjectFromArgs(parsed);
+    await this.openProjectFromArgs(parsed);
+    return true;
   }
 }
 

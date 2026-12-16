@@ -101,6 +101,8 @@ export class App {
     fs.rmSync(path.join(this.dir, 'profile/DevToolsActivePort'), { force: true });
     this.main = this.launch(...args);
     await until('the app starts', () => this.log.includes('application started') && this.icons > icons);
+    // Keep it: each later launch() writes its own port to this file.
+    this.port = fs.readFileSync(path.join(this.dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0];
   }
 
   // Quits as the desktop does at sign-out.
@@ -126,8 +128,7 @@ export class App {
   async attach(url) {
     this.page?.close();
     const target = await until(`window ${url}`, async () => {
-      const port = fs.readFileSync(path.join(this.dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0];
-      return (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(item => item.url.includes(url));
+      return (await (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json()).find(item => item.url.includes(url));
     });
     const socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
