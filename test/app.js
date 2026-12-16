@@ -101,6 +101,8 @@ export class App {
     fs.rmSync(path.join(this.dir, 'profile/DevToolsActivePort'), { force: true });
     this.main = this.launch(...args);
     await until('the app starts', () => this.log.includes('application started') && this.icons > icons);
+    // Keep it: each later launch() writes its own port to this file.
+    this.port = fs.readFileSync(path.join(this.dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0];
   }
 
   // Quits as the desktop does at sign-out.
@@ -124,8 +126,7 @@ export class App {
 
   // The open pages and frames.
   async targets() {
-    const port = fs.readFileSync(path.join(this.dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0];
-    return (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
   }
 
   // Connects to the Node-RED page in a frame of the manager window. `attach('index.html')` goes back.

@@ -72,7 +72,7 @@
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" color="grey" :disabled="saving" @click="onClose">Cancel</v-btn>
-        <v-btn color="success" :loading="saving" @click="onCreate">Create Shortcut</v-btn>
+        <v-btn color="success" :disabled="!projectId" :loading="saving" @click="onCreate">Create Shortcut</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -104,6 +104,7 @@ const modeOptions = [
 ];
 
 const visible = ref(props.modelValue);
+const projectId = ref("");
 const shortcutName = ref("");
 const mode = ref("dashboard");
 const autoStart = ref(true);
@@ -115,8 +116,7 @@ const saving = ref(false);
 const isWindowMode = computed(() => mode.value === "dashboard" || mode.value === "editor");
 
 const previewArgs = computed(() => {
-  const safeName = String(props.projectName || "").replace(/"/g, '\\"');
-  const parts = [`--project "${safeName}"`];
+  const parts = [`--project "${projectId.value}"`];
 
   if (mode.value === "stop") {
     parts.push("--stop");
@@ -140,10 +140,14 @@ const previewArgs = computed(() => {
 
 watch(
   () => props.modelValue,
-  (val) => {
+  async (val) => {
     visible.value = val;
     if (val) {
       resetForm();
+      // The ID stays the same when the project gets a new name.
+      const { projects } = await window.api.get("/checkSettings");
+      projectId.value = projects.find(p => p.name === props.projectName)?.id || "";
+      if (!projectId.value) nameError.value = ["Save the project first, then create the shortcut."];
     }
   }
 );
@@ -153,6 +157,7 @@ watch(visible, (val) => {
 });
 
 function resetForm() {
+  projectId.value = "";
   shortcutName.value = props.projectName || "";
   mode.value = "dashboard";
   autoStart.value = true;
@@ -176,6 +181,7 @@ async function onCreate() {
   saving.value = true;
   try {
     const result = await window.api.post("/ctl_project_createShortcut", {
+      projectId: projectId.value,
       projectName: props.projectName,
       shortcutName: trimmedName,
       mode: mode.value,

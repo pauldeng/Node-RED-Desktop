@@ -2,6 +2,7 @@
   "name": "Node-RED-Desktop",
   "private": true,
   "version": "2.9.0",
+  "repository": "https://github.com/pauldeng/Node-RED-Desktop",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
@@ -10,8 +11,9 @@
     "build": "vite build",
     "test": "vite build --logLevel warn && node --test test/*.test.js",
     "preview": "vite preview",
-    "build64": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=win32 --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(src|test|installer|bin|public|vite\\.config\\.js|package-lock\\.json|\\.git|\\.vscode|\\.gitignore|\\.gitattributes|\\.npmignore|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\" && xcopy bin build\\NodeRedDesktop-win32-x64\\bin\\ /E /I /Y",
-    "build64linux": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=linux --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(src|test|installer|bin|public|vite\\.config\\.js|package-lock\\.json|\\.git|\\.vscode|\\.gitignore|\\.gitattributes|\\.npmignore|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\""
+    "trim": "node -e \"fs.globSync('build/*/locales/*.pak').forEach(f => f.endsWith('en-US.pak') || fs.rmSync(f))\"",
+    "build64": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=win32 --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(\\.|src|test|installer|bin|public|resources|vite\\.config\\.js|package-lock\\.json|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\" && npm run trim && xcopy bin build\\NodeRedDesktop-win32-x64\\bin\\ /E /I /Y",
+    "build64linux": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=linux --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(\\.|src|test|installer|bin|public|resources|vite\\.config\\.js|package-lock\\.json|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\" && npm run trim"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",
