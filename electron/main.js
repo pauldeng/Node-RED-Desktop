@@ -1,6 +1,4 @@
-// main.js  (ESM)  →  certifique-se que NO package.json existe:  "type": "module"
-
-import { app, BrowserWindow, dialog } from "electron";
+import { app, dialog } from "electron";
 import fs from 'node:fs';
 import path from 'path';
 import ChildProcessManagerRED from "./services/childProcess/ChildProcessManagerRED.js";
@@ -13,8 +11,6 @@ import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
 import Logger from "./services/Logger.js";
 import versionCheck from "./services/versionCheck.js";
-
-import { fileURLToPath } from 'url';
 
 // The portable copy keeps all its data in its own folder. This must run before Electron is ready.
 function usePortableFolder() {
@@ -54,7 +50,6 @@ async function start() {
   if (folderError) throw folderError;
   windowRules();
 
-  // IMPORTA MÓDULOS DINAMICAMENTE (boa prática no Electron ESM)
   const { default: redudancy } = await import("./services/redundancy/redundacy.js");
   const { registerProjectRoutes } = await import("./ipc-handlers/project.js");
   const { registerSettingsRoutes } = await import("./ipc-handlers/settings.js");
@@ -107,14 +102,12 @@ app.on("certificate-error", (event, webContents, url, error, certificate, callba
   callback(false);
 });
 
-// inicia o app
 start().catch((error) => {
   Logger.error(error);
   dialog.showErrorBox("Node-RED Desktop could not start", error.message);
   app.exit(1);
 });
 
-// eventos
 let quitting = false;
 let quitReady = false;
 // Not before-quit: the user can still cancel the quit then.

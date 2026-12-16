@@ -35,7 +35,9 @@ Key features:
 - **Multiple instances** — each "project" runs as an isolated Node-RED server on its own port via a Node.js child process.
 - **Windows service** — wrap the whole app as a Windows service using WinSW so it starts at boot.
 - **Primary / secondary redundancy** — two machines communicate via UDP heartbeat; the secondary takes over automatically if the primary goes offline.
-- **Per-project logging** — stdout/stderr of every child process is piped to a daily rotating log file.
+- **Per-project logging** — the output of each worker goes to one log file for each day. The app keeps 14 days.
+- **Git folder** — a project can use the flows in a local Git clone of the user.
+- **Portable** — without the installer, all data of the app stays in the app folder.
 - **In-app Node-RED editor** — the editor can be opened in an embedded `BrowserWindow` or in the default system browser.
 - **Admin authentication** — per-project bcrypt-hashed credentials stored in `settings.json`.
 - **HTTPS support** — optional TLS for any project.
@@ -51,14 +53,14 @@ Supported platforms: Windows 10/11 x64, Ubuntu LTS x64.
 | Desktop shell | Electron | 45.x |
 | Frontend framework | Vue 3 (Composition API `<script setup>`) | 3.5.x |
 | UI component library | Vuetify | 4.x |
-| Routing | Vue Router (hash history) | 4.x |
+| Routing | Vue Router (hash history) | 5.x |
 | Build tool | Vite | 8.x |
 | Node-RED runtime | node-red | 5.0.x |
-| Password hashing | bcryptjs | (transitive) |
+| Password hashing | bcryptjs | 3.x |
 | Packaging | @electron/packager | 20.x |
 | Windows service wrapper | WinSW (binary in `bin/WinSW/`) | bundled |
 
-**Module system:** The entire project uses **ES Modules** (`"type": "module"` in `package.json`). This includes the Electron main process. Do **not** use `require()` unless working in a legacy file (e.g., `HomeScreen_settings.js` or `SaveProjectZip.js` which are not yet migrated).
+**Module system:** The entire project uses **ES Modules** (`"type": "module"` in `package.json`). This includes the Electron main process. Do **not** use `require()`. The only exception is the preload script, because a sandboxed preload cannot use ES Modules.
 
 ---
 
@@ -69,30 +71,35 @@ Node-RED-Desktop/
 ├── electron/                   # Electron main-process code
 │   ├── main.js                 # Entry point — bootstraps everything
 │   ├── ipc-handlers/           # ipcMain.handle() route registration
-│   │   ├── project.js          # Project CRUD + worker control routes
-│   │   └── settings.js         # App settings + WinSW service routes
-│   ├── model/                  # Business-logic classes (called by ipc-handlers)
-│   │   ├── AppSettings.js      # Saves redundancy & startup window config
+│   │   ├── project.js          # Project CRUD, worker control, Git and file selection
+│   │   ├── settings.js         # App settings + WinSW service routes
+│   │   └── transfer.js         # Import / export routes
+│   ├── model/                  # Business logic (called by ipc-handlers)
+│   │   ├── AppSettings.js      # App settings, keep-awake and "start when I sign in"
 │   │   ├── ControlProject.js   # add / update / delete project logic
-│   │   ├── HomeScreen_settings.js  # Legacy CJS — not actively used
 │   │   ├── Password_settings.js    # bcrypt hashing for adminAuth users
-│   │   ├── ProjectLog.js       # Reads tail of per-project log files
+│   │   ├── ProjectLog.js       # Reads the end of the newest log file of a project
+│   │   ├── ProjectShortcut.js  # Creates a .lnk file on the Windows desktop
 │   │   ├── Project_openElectronWindow.js  # Opens editor/dashboard windows
-│   │   └── SaveProjectZip.js   # Legacy CJS — backup/restore ZIP (stub)
+│   │   └── ReorderProject.js   # Saves the order of the projects
 │   ├── resources/              # App icons (nodered.ico, red.png)
 │   └── services/
-│       ├── Logger.js           # Console logger with timestamps
+│       ├── GitFolder.js        # Opens a local Git clone as a project
+│       ├── Logger.js           # App log: console and Node-RED/logs/app.log
+│       ├── ProjectTransfer.js  # Import / export, and the checks of names and folders
 │       ├── Settings_file.js    # Read/write Node-RED/settings.json
+│       ├── versionCheck.js     # Tells the user about a new release
 │       ├── childProcess/
 │       │   ├── ChildProcessManagerRED.js   # Manages forked Node-RED workers
 │       │   └── NodeRedServerChildProcess.js # Runs inside each forked worker
 │       ├── commandLine/
 │       │   └── CommandLineService.js  # CLI parameter parser & shortcut window launcher
 │       ├── electron/
-│       │   ├── ElectronWindow.js      # Opens arbitrary BrowserWindows
-│       │   ├── electronTray.js        # System-tray icon & menu
+│       │   ├── ElectronWindow.js      # Opens editor and dashboard windows
+│       │   ├── electronTray.js        # System-tray icon, menu and manager window
 │       │   ├── windowMain.js          # Single-instance lock enforcement
-│       │   └── windowMain_Preload.js  # Context-bridge (preload script)
+│       │   ├── windowMain_Preload.js  # Context-bridge (preload script)
+│       │   └── windowRules.js         # Permissions and navigation rules for all windows
 │       ├── redundancy/
 │       │   ├── redundacy.js           # Dispatcher — reads config, picks mode
 │       │   ├── redundacy_primary.js   # Sends UDP heartbeats
@@ -100,36 +107,32 @@ Node-RED-Desktop/
 │       └── winSW/
 │           └── WinSW.js               # Creates/starts/stops/deletes Windows service
 ├── src/                        # Renderer (Vue 3 SPA)
-│   ├── main.js                 # Vue app bootstrap
-│   ├── App.vue                 # Root component
-│   ├── style.css               # Global styles
-│   ├── router/index.js         # Hash-based routes: /projects, /settings, /tab3
-│   ├── plugins/
-│   │   ├── index.js            # Registers Vuetify + other plugins
-│   │   └── vuetify.js          # Vuetify theme config
-│   ├── layouts/
-│   │   └── DefaultLayout.vue   # Shell with AppFooter
-│   ├── pages/
-│   │   ├── Projects.vue        # Hosts <ProjectTable>
-│   │   ├── Settings.vue        # App-level settings form
-│   │   └── Tab3.vue            # Placeholder page
+│   ├── main.js, App.vue        # Vue app bootstrap, theme
+│   ├── router/index.js         # Hash-based routes: /projects, /settings, /transfer
+│   ├── plugins/                # Vuetify
+│   ├── layouts/DefaultLayout.vue   # Tabs; on Windows they are also the title bar
+│   ├── pages/                  # Projects, Settings, Transfer (Import / Export)
 │   ├── components/
-│   │   ├── AppFooter.vue               # Bottom navigation
-│   │   ├── GlobalNotification.vue      # Toast/snackbar wrapper
-│   │   ├── ProjectDialog.vue           # Main project CRUD dialog (tabs: Settings/Info/Log/Editor/Dashboard)
-│   │   ├── ProjectDialogInfo.vue       # Info/metrics panel inside dialog
-│   │   ├── ProjectDialogLog.vue        # Log tail panel inside dialog
-│   │   ├── ProjectDialogPreviewPanel.vue # Embedded webview for editor/dashboard
+│   │   ├── GlobalNotification.vue      # Toast/snackbar
+│   │   ├── ProjectContextMenu.vue      # Menu of the right mouse button in the table
+│   │   ├── ProjectDialog.vue           # Project dialog (tabs: Settings/Info/Log/Editor/Dashboard)
+│   │   ├── ProjectDialogInfo.vue       # State, RAM, CPU and actions
+│   │   ├── ProjectDialogLog.vue        # End of the log, refreshed each 1.5 s
+│   │   ├── ProjectDialogPreviewPanel.vue # iframe for editor/dashboard
 │   │   ├── ProjectDialogSettings.vue   # Per-project settings form
-│   │   └── ProjectTable.vue            # Projects list with start/stop/search
+│   │   ├── ProjectShortcutDialog.vue   # Desktop shortcut form (Windows)
+│   │   └── ProjectTable.vue            # Projects list with start/stop/search/drag
 │   └── utils/
-│       └── notify.js           # Helper that emits global notification events
+│       ├── notify.js           # Shows a notification
+│       └── worker.js           # State colours, start/stop/restart
+├── test/                       # End-to-end tests (`npm test`)
 ├── installer/
 │   └── Node-Red-Installer.iss  # Inno Setup script for Windows installer
 ├── bin/                        # External binaries copied beside the packaged executable
 │   ├── WinSW/                  # WinSW binary + generated XML config (runtime)
 │   └── 7zip/                   # 7-Zip executable and DLLs
-├── build/                      # electron-packager output (gitignored at runtime)
+├── .github/workflows/release.yml   # Builds a draft release for a version tag
+├── build/                      # electron-packager output and test data (gitignored)
 ├── dist/                       # Vite production build output
 ├── public/                     # Static assets served by Vite dev server
 ├── resources/                  # Project-level assets (GIF demo, button SVG)
@@ -147,15 +150,15 @@ Node-RED-Desktop/
 **Entry:** [`electron/main.js`](electron/main.js)
 
 Startup sequence:
-1. `app.whenReady()` — Electron is ready.
-2. `windowMain()` — Enforces single-instance lock; registers `second-instance` handler (handles CLI parameters, window focus, and `startupProjectWindow` fallback).
+1. A portable copy puts its Electron profile in `Node-RED/.profile`. Then `windowMain()` takes the single-instance lock and registers the `second-instance` handler (handles CLI parameters, window focus, and `startupProjectWindow` fallback).
+2. `app.whenReady()` — Electron is ready. `windowRules()` sets the rules for all windows.
 3. Dynamically imports (ESM `await import(...)`) all services: redundancy dispatcher, IPC handlers, Logger, Settings_file.
 4. `Settings_file.initCheckFile()` — Creates `Node-RED/settings.json` with defaults if missing; updates absolute `userDir` / `StaticPatch` paths for all projects.
 5. `redundancy()` — Decides whether to start all workers immediately or wait for heartbeat logic.
 6. Registers all IPC routes via `registerProjectRoutes()` and `registerSettingsRoutes()`.
 7. `electronTray()` — Creates the system-tray icon and context menu (runs after `app.ready`).
 
-On `before-quit` / `process.exit`: calls `ChildProcessManagerRED.stopAll()` to kill all Node-RED workers.
+On `will-quit`: waits for `ProjectTransfer.shutdown()` and `ChildProcessManagerRED.stopAll()`, then quits. Do not use `before-quit`: the user can still cancel the quit there. Close the manager window, and the app continues in the tray.
 
 ### 4.2 Renderer Process (Vue 3 SPA)
 
@@ -164,7 +167,8 @@ On `before-quit` / `process.exit`: calls `ChildProcessManagerRED.stopAll()` to k
 - Uses **Vue Router with hash history** (`createWebHashHistory`), so URLs look like `file://...index.html#/projects`. This is required for Electron `loadFile` compatibility.
 - All routing is declared in [`src/router/index.js`](src/router/index.js). Routes are nested under `DefaultLayout.vue`.
 - Communicates with the main process exclusively through `window.api.*` (injected by the preload script). **Never** use Node.js APIs directly in renderer code.
-- UI polling: `ProjectTable` re-renders every **1 second** by calling `GET:/checkSettings` and `GET:/ctl_project_getStatus`. `ProjectDialog` polls status every **1 second** and logs every **1.5 seconds** while open.
+- UI polling: `ProjectTable` calls `GET:/checkSettings` and `GET:/ctl_project_getStatus` every **1 second**, and renders only after a change. `ProjectDialog` polls the status every **1 second**, and the LOG tab polls the log every **1.5 seconds**. A hidden window does not poll.
+- The EDITOR tab keeps its iframe while the dialog is open (`v-show`). If the iframe is removed, flow changes that are not deployed are lost. Each action that closes it shows a warning.
 
 ### 4.3 IPC Bridge (Preload)
 
@@ -177,7 +181,8 @@ window.api.get(route)             // ipcRenderer.invoke(`GET:${route}`)
 window.api.post(route, data)      // ipcRenderer.invoke(`POST:${route}`, data)
 window.api.put(route, data)       // ipcRenderer.invoke(`PUT:${route}`, data)
 window.api.delete(route, data)    // ipcRenderer.invoke(`DELETE:${route}`, data)
-window.api.getWindowId()          // ipcRenderer.invoke('get-window-id')
+window.api.onTransferProgress(fn) // progress of an import or export
+window.api.isWindows()            // true on Windows
 ```
 
 `contextIsolation: true` and `nodeIntegration: false` are enforced on all windows created by `electronTray.js`.
@@ -188,11 +193,15 @@ window.api.getWindowId()          // ipcRenderer.invoke('get-window-id')
 **Worker:** [`electron/services/childProcess/NodeRedServerChildProcess.js`](electron/services/childProcess/NodeRedServerChildProcess.js)
 
 - Each Node-RED project is launched with Node.js `fork()`, passing the full project config as a JSON string in `process.argv[2]`.
-- `stdio: ['pipe', 'pipe', 'pipe', 'ipc']` — stdout and stderr are piped to a daily log file inside `<userDir>/logs/YYYYMMDD_log_nodered.txt`.
+- `stdio: ['pipe', 'pipe', 'pipe', 'ipc']` — stdout and stderr are piped to a daily log file `<userDir>/logs/YYYYMMDD_log_nodered.txt`. The app keeps 14 days.
 - The worker sends JSON messages back to the manager via `process.send()`:
-  - `{ cmd: 'started', name, url, pid, id }` — sent once on successful start.
-  - `{ cmd: 'metrics', name, pid, id, rssBytes, cpuPercent, diskReadBytesPerSec, diskWriteBytesPerSec }` — sent every **1 second**.
-- On error, the manager automatically restarts the worker (`#startWorkerNoderRED`).
+  - `{ cmd: 'started' }` — Node-RED runs and listens.
+  - `{ cmd: 'metrics', rssBytes, cpuPercent }` — sent every **1 second**.
+  - `{ cmd: 'failed', message }` — Node-RED cannot continue, for example because the port is in use.
+- The manager has one record for each project ID, and changes to one project run one at a time. State: `stopped`, `starting`, `running`, `stopping`, `failed`.
+- **Stop:** the manager sends `{ cmd: 'stop' }`. The worker stops Node-RED, which saves the context, and exits. The manager ends the process after 10 seconds. `nodeCloseTimeout` is 7 seconds, so Node-RED has time to save the context. If the app crashes, the worker sees that the connection closed and stops itself.
+- With `autoRestart`, the manager starts a failed worker again, up to 5 times, with a longer delay each time.
+- Each worker gets `NODE_USE_SYSTEM_CA=1`, so it also trusts the CA certificates of the operating system.
 - If `settings.app.startupProjectWindow.enabled` is true, the manager opens a `BrowserWindow` to the configured URL on first startup.
 
 ---
@@ -206,15 +215,20 @@ All channels are registered in [`electron/ipc-handlers/project.js`](electron/ipc
 | Channel | Method | Handler | Description |
 |---|---|---|---|
 | `GET:/checkSettings` | `ipcMain.handle` | `Settings_file.getFile()` | Returns the full `settings.json` object |
-| `GET:/ctl_project_getStatus` | `ipcMain.handle` | `ChildProcessManagerRED.getStatus()` | Returns array of `{id, name, pid, rssBytes, cpuPercent, diskReadBytesPerSec, diskWriteBytesPerSec}` for running workers |
+| `GET:/ctl_project_getStatus` | `ipcMain.handle` | `ChildProcessManagerRED.getStatus()` | Returns array of `{id, name, pid, rssBytes, cpuPercent, state, lastError}`. A stopped project is not in the list |
 | `POST:/ctl_project_addProject` | `ipcMain.handle` | `ControlProject.add(data)` | Creates a new project; starts worker if `autoStart` is true |
 | `PUT:/ctl_project_updateProject` | `ipcMain.handle` | `ControlProject.update(data)` | Updates project settings in `settings.json` |
 | `DELETE:/ctl_project_deleteProject` | `ipcMain.handle` | `ControlProject.delete(data)` | Stops worker, removes project from config, deletes `userDir` |
-| `POST:/ctl_project_startWoker` | `ipcMain.handle` | `ChildProcessManagerRED.starWorker(id, name)` | Starts a single project worker |
-| `POST:/ctl_project_stopWoker` | `ipcMain.handle` | `ChildProcessManagerRED.stopWorker(id, name)` | Stops a single project worker |
-| `POST:/ctl_project_log_tail` | `ipcMain.handle` | `ProjectLog.getTail({id, lines})` | Returns the last N lines of the most recent log file |
-| `POST:/ctl_project_windows_openEditor` | `ipcMain.handle` | `Project_openElectronWindow.setActionOpen(action, id)` | Opens editor/dashboard in Electron window or browser |
-| `get-window-id` | `ipcMain.handle` | — | Returns the `BrowserWindow.id` of the sender |
+| `POST:/ctl_project_startWoker` | `ipcMain.handle` | `ChildProcessManagerRED.starWorker(id)` | Starts a worker. Returns `{status, message}` when Node-RED runs or fails |
+| `POST:/ctl_project_stopWoker` | `ipcMain.handle` | `ChildProcessManagerRED.stopWorker(id)` | Stops a worker |
+| `POST:/ctl_project_restartWoker` | `ipcMain.handle` | `ChildProcessManagerRED.restartWorker(id)` | Stops and starts a worker |
+| `PUT:/ctl_project_reorderProjects` | `ipcMain.handle` | `ReorderProject.reorder(orderedIds)` | Saves the order of the projects |
+| `POST:/ctl_project_log_tail` | `ipcMain.handle` | `ProjectLog.getTail({id, lines})` | Returns the last N lines of the newest log file |
+| `POST:/ctl_project_select_path` | `ipcMain.handle` | — | Shows a file or folder dialog (`{title, folder, filters}`). Returns the path |
+| `POST:/ctl_project_createShortcut` | `ipcMain.handle` | `ProjectShortcut.createDesktopShortcut()` | Creates a desktop shortcut (Windows only) |
+| `POST:/ctl_project_windows_openEditor` | `ipcMain.handle` | `Project_openElectronWindow.setActionOpen(action, id, fullscreen)` | Opens editor/dashboard in Electron window or browser |
+| `GET:/git` | `ipcMain.handle` | `gitInstalled()` | Returns `true` if Git is installed |
+| `POST:/git/inspect` | `ipcMain.handle` | `inspectGitFolder(folder, flowFile)` | Reads what the form needs to open a Git folder. It changes nothing |
 
 #### `open_editor` actions for `POST:/ctl_project_windows_openEditor`
 
@@ -238,7 +252,7 @@ All channels are registered in [`electron/ipc-handlers/project.js`](electron/ipc
 
 | Event | Payload | Trigger |
 |---|---|---|
-| `ctl_serverConfig_uploadProject_msg` | `{ texto: 'refresh' }` | Sent to all `BrowserWindow`s after any project add/update/delete to trigger a UI refresh |
+| `transfer:progress` | `{ operation, percent, stage }` | Progress of an import or export |
 
 ---
 
@@ -262,6 +276,10 @@ This file is created automatically on first launch with sensible defaults by `Se
       "url": "http://localhost:1880/red/admin/"
     },
     "description": "",
+    "theme": "dark",          // "dark" | "light" | "system"
+    "keepAwake": false,       // No automatic sleep while the app runs. Sleep by the user or a closed lid still operates
+    "openAtLogin": false,     // Windows, portable copy only
+    "checkVersions": true,    // Look for a new release at the start (portable copy only)
     "service": {
       "name": "Node-RED-Desktop",
       "description": "Node-RED-Desktop",
@@ -288,6 +306,8 @@ This file is created automatically on first launch with sensible defaults by `Se
       "description": "",
       "uiPort": 1880,
       "autoStart": true,
+      "autoRestart": true,
+      "gitFolder": "<path>",  // Only for a project that uses a Git clone of the user
       "UrlAdmin": "http://localhost:1880/red/admin/",
       "UrlDashboard": "http://localhost:1880/Dashboard/",
       "adminAuth": false,     // true = credentials required
@@ -296,11 +316,13 @@ This file is created automatically on first launch with sensible defaults by `Se
         "httpAdminRoot": "/red/admin",
         "httpNodeRoot": "/",
         "uiPort": 1880,
+        "uiHost": "127.0.0.1",  // "0.0.0.0" = "Allow network access". Missing (old project) = all networks
+        "fileWorkingDirectory": "Node-RED/Main",  // Start folder for relative file names in flows
         "ui": { "path": "/" },
         "editorTheme": {
           "page": { "title": "Node-RED-Desktop Main" },
           "projects": { "enabled": false },
-          "tours": false
+          "tours": true
         },
         "userDir": "<abs-path-to-project-data-dir>",  // Set at runtime
         "StaticPatch": "<abs-path-to-static-folder>",  // Set at runtime
@@ -309,8 +331,8 @@ This file is created automatically on first launch with sensible defaults by `Se
         "adminAuth": null,    // null or { type, users: [{username, password (bcrypt), permissions}] }
         "https": {
           "enabled": false,
-          "key": "",   // Relative path to .key file inside exe_dir
-          "cert": ""   // Relative path to .cert file inside exe_dir
+          "key": "",   // Absolute, or relative to exe_dir
+          "cert": ""   // Absolute, or relative to exe_dir
         },
         "telemetry": { "enabled": false, "updateNotification": false },
         "contextStorage": {
@@ -324,7 +346,9 @@ This file is created automatically on first launch with sensible defaults by `Se
 }
 ```
 
-**Important:** `userDir` and `StaticPatch` are **always rewritten** from their relative names on every startup by `Settings_file.writePatchProject()`. Do not hard-code absolute paths in the file.
+**Important:** `userDir` and `StaticPatch` are **always rewritten** from their relative names on every startup by `Settings_file.writePatchProject()`. Other paths in the app folder (static folder, certificates, `fileWorkingDirectory`) are saved relative to it, so the user can move the folder.
+
+**Files:** a save writes a temporary file and then renames it. `settings.json.bak` is the last good save. If `settings.json` is damaged, the app uses the copy and keeps the damaged file as `settings.json.damaged`.
 
 ---
 
@@ -336,8 +360,10 @@ Singleton. Handles all reads and writes to `settings.json`.
 | Method | Description |
 |---|---|
 | `initCheckFile()` | Creates file if missing; rewrites absolute paths |
-| `getFile()` | Async — returns parsed JSON |
-| `WriteFile(payload)` | Async — serializes and writes JSON |
+| `getFile()` | Async — returns a fresh copy of the settings |
+| `update(fn)` | Async — **use this for each change.** Changes run one at a time on a fresh copy, and a failed save throws. Do not call it inside `fn` |
+| `WriteFile(payload)` | Async — used by `update()`. Do not call it from other files |
+| `trustsCertificate(url, certificate)` | `true` for this PC, or for exactly the certificate of a project |
 | `Createfolder(path)` | Async — `mkdir -p` |
 | `deleteFolder(path)` | Async — `rm -rf` |
 | `checkFile(path)` | Async — returns `true` if path exists |
@@ -348,32 +374,37 @@ Singleton. Manages all forked Node-RED workers.
 | Method | Description |
 |---|---|
 | `startAll()` | Starts workers for all projects with `autoStart: true` |
-| `stopAll()` | Kills all running workers |
-| `starWorker(id, name)` | Starts a single worker (no-op if already running) |
-| `stopWorker(id, name)` | Kills a single worker |
+| `stopAll()` | Stops all workers |
+| `starWorker(id)` | Starts a single worker (no-op if already running) |
+| `restartWorker(id)` | Stops and starts a single worker |
+| `stopWorker(id)` | Stops a single worker |
 | `getStatus()` | Returns runtime metrics for all running workers |
 
 ### `ControlProject` (`electron/model/ControlProject.js`)
 Singleton. Business logic for project CRUD.
 
-- `add(payload)` — Validates name uniqueness, hashes passwords (if `adminAuth`), writes to `settings.json`, optionally starts worker.
+- `add(payload)` — Checks the name, folder and port, hashes passwords (if `adminAuth`), writes to `settings.json`, optionally starts worker. An error can name the form `field`.
+- The form sends its own fields only. `applyForm()` keeps all other settings of the project, for example settings added by hand.
 - `update(payload)` — Updates project by `id`, re-hashes passwords if needed.
-- `delete(payload)` — Stops worker, removes from config, deletes `userDir` directory.
+- `delete(payload)` — Stops worker, removes from config, then deletes `userDir`. It keeps a folder that a different project uses, and it never deletes the Git folder of the user.
+
+### `GitFolder` (`electron/services/GitFolder.js`)
+Opens a local Git clone as a project: `<userDir>/projects/<name>` is a link (Windows: a junction) to the clone, and the Node-RED Projects feature uses it. The app changes only `package.json` in the clone.
 
 ### `Logger` (`electron/services/Logger.js`)
-Singleton. Simple `console.log` / `console.error` with `DD/MM/YYYY HH:MM:SS - [info|error]` prefix.
+Singleton. Writes to the console and to `Node-RED/logs/app.log`. At 5 MB, the old file becomes `app.log.old`. The tray menu opens the folder.
 
 ### `Password_settings` (`electron/model/Password_settings.js`)
 Singleton. Uses `bcryptjs` with 10 salt rounds. Preserves already-hashed passwords (detected by `$2a$`/`$2b$`/`$2y$` prefix) so updates don't double-hash.
 
 ### `ProjectLog` (`electron/model/ProjectLog.js`)
-Singleton. Reads the last N lines (default 120, UI uses 150) from the most recently modified `YYYYMMDD_log_nodered.txt` in `<userDir>/logs/`.
+Singleton. Reads the last N lines (the UI uses 150, at most 64 KB) of the newest `YYYYMMDD_log_nodered.txt` in `<userDir>/logs/`.
 
 ### `WinSW` (`electron/services/winSW/WinSW.js`)
 Singleton. Generates `bin/WinSW/WinSW.xml` and invokes `WinSW.exe install` / `net start` / `net stop` / `SC DELETE` to manage the Windows service.
 
 ### `ElectronWindow` (`electron/services/electron/ElectronWindow.js`)
-Singleton. Opens `BrowserWindow` instances by URL or local file path.
+Singleton. Opens `BrowserWindow` instances by URL. It shows the window again if the address is already open, and refuses addresses that are not http or https.
 
 ### `CommandLineService` (`electron/services/commandLine/CommandLineService.js`)
 Singleton. Parses executable CLI parameters (`--project`, `--mode`, `--fullscreen`, `--start`, `--stop`), checks background server connectivity, controls background worker execution, and launches project windows for desktop shortcuts.
@@ -428,7 +459,7 @@ The `bin/WinSW/` directory ships with `WinSW.exe` (WinSW v2.12.0). The `WinSW.js
 
 ### Prerequisites
 
-- Node.js (version bundled with Electron 42 — do **not** use a global Node-RED)
+- Node.js 24 (do **not** use a global Node-RED)
 - `npm install` to install all dependencies
 
 ### Running in Dev Mode
@@ -443,6 +474,15 @@ This runs `cross-env NODE_ENV=dev concurrently "vite" "wait-on http://localhost:
 - Electron loads the renderer from that URL instead of the `dist/` folder.
 - Dev tools open automatically for `ElectronWindow.BrowserWindowURL` calls when `NODE_ENV=dev`.
 - The system tray navigates using `http://localhost:5173/#/projects` and `http://localhost:5173/#/settings` in dev mode.
+
+### Tests
+
+```bash
+npm test
+E2E_PACKAGED=1 npm test   # tests build/NodeRedDesktop-linux-x64
+```
+
+The tests run on Linux. They start the real app on a virtual display and use a real mouse and keyboard (`test/app.js`). They need `xvfb`, `xdotool`, `imagemagick`, `dbus-daemon`, Git and Python with `gi`. After each installation of Electron, `node_modules/electron/dist/chrome-sandbox` must belong to root with mode 4755. Do not add unit tests or mocks. Do not use `--no-sandbox`.
 
 ### Running in Production Mode (without packaging)
 
@@ -487,6 +527,14 @@ npm run build64linux
 
 Same as above but targets `linux`.
 
+### Both Builds
+
+`npm run trim` (part of each build) removes the Chromium languages other than `en-US`.
+
+### Release
+
+Push a version tag, for example `v2.10.0`. `.github/workflows/release.yml` then builds a draft release with the Windows installer and the portable ZIP. The tag must agree with `version` in `package.json`.
+
 ### Windows Installer
 
 An Inno Setup script is provided at [`installer/Node-Red-Installer.iss`](installer/Node-Red-Installer.iss). Run it with Inno Setup Compiler after building the Windows package.
@@ -498,7 +546,6 @@ An Inno Setup script is provided at [`installer/Node-Red-Installer.iss`](install
 ### Module System
 
 - **All new files must use ES Modules** (`import`/`export`). Do not introduce `require()`.
-- `HomeScreen_settings.js` and `SaveProjectZip.js` are legacy CJS files and are currently not wired into the active flow. Leave them as-is unless actively migrating them.
 
 ### Singletons
 
@@ -508,6 +555,7 @@ Services and models export a **singleton** (`export default new ClassName()`). D
 
 - Main-process async functions should `try/catch` and return `{ status: false, message: "..." }` objects to the renderer on failure.
 - Use `Logger.error()` for all caught errors in the main process.
+- Show the user each failure of an action that they started.
 - The renderer uses `notify.error()` / `notify.success()` (from `src/utils/notify.js`) to display toast notifications.
 
 ### IPC Route Naming
@@ -555,17 +603,21 @@ Always prefix with the HTTP verb followed by `:`.
 
 6. **Password hashing** — Passwords are bcrypt-hashed in the main process (`Password_settings.js`), not in the renderer. Passwords are stored hashed in `settings.json` and are preserved as-is on update (detected by the `$2a$`/`$2b$`/`$2y$` bcrypt prefix).
 
-7. **Port conflicts** — The child process exits with `process.exit()` if the configured port is already in use (`EADDRINUSE`). Handle this in the UI by showing an appropriate message.
+7. **Port conflicts** — If the port is in use, the worker reports `failed`, and the UI shows the reason in `lastError`. A save refuses a port that a different project has.
 
-8. **Log file rotation** — Log files are named `YYYYMMDD_log_nodered.txt` and appended to (not overwritten). A new file is created each day when the worker starts. The log tail reads the **most recently modified** file.
+8. **Log file rotation** — Log files are named `YYYYMMDD_log_nodered.txt` and appended to (not overwritten). At midnight, the app starts a new file. It deletes files that are older than 14 days.
 
-9. **`settings.json` mutations** — Always call `Settings_file.getFile()` to get a fresh copy before mutating and writing back, to avoid race conditions when multiple operations occur quickly.
+9. **`settings.json` mutations** — Always use `Settings_file.update(fn)`. A `getFile()` and a later write can lose a different change.
 
 10. **WinSW requires admin** — Service install/delete will fail without elevated privileges. The app does not self-elevate; the user must run it as administrator or use a UAC-prompted shortcut when managing the service.
 
 11. **Node-RED bundled in `node_modules`** — The packaged `node_modules/node-red` is what ships inside the `.asar`. The child process requires the Node.js binary bundled with Electron. `app.getPath('exe')` points to the Electron-wrapped Node.js binary.
 
-12. **Default build command** — Always use `npm run build64` as the default command to build and package the project for testing and validation.
+12. **Names and folders** — Use `allowedName()` and `ownFolder()` from `ProjectTransfer.js` before you create or delete a project folder. The static folder must not contain the `Node-RED` folder or be in it, because all users can read static files without a login.
+
+13. **Network access** — A new project listens only on `127.0.0.1`. Do not change this default: a Node-RED editor without a login can run commands on the PC.
+
+14. **Default build command** — Always use `npm run build64` as the default command to build and package the project for testing and validation.
 
 ---
 
@@ -577,7 +629,7 @@ The application supports command-line parameters passed to the Electron executab
 
 | Parameter | Type / Values | Default | Description |
 |---|---|---|---|
-| `--project <val>` | `string` (name, ID, or index) | `null` | The project identifier in `settings.json`. Supports exact name, case-insensitive name, UUID, or index format (e.g. `project0` or `0` resolves to the first project). If the name is not matched, it falls back to the first available project. |
+| `--project <val>` | `string` (name or ID) | `null` | The project identifier in `settings.json`: the ID, the exact name, or the name with different upper and lower case. If there is no such project, the app shows an error and does nothing else. The shortcuts of the app use the ID, because it stays the same after a new name. |
 | `--mode <val>` | `"dashboard"` \| `"editor"` (or `"admin"`) | `null` | Determines which URL to open: `"dashboard"` opens `UrlDashboard`, `"editor"` (or `"admin"`) opens `UrlAdmin`. If omitted and `--start` is passed, the project worker is started in background **without opening any window**. |
 | `--fullscreen [val]` | `boolean` (`true` \| `false` \| `1` \| `0`) | `false` | When `true`, opens the BrowserWindow in fullscreen mode. When `false` (default), opens the window maximized. Specifying `--fullscreen` without a value defaults to `true`. |
 | `--start [val]` | `boolean` (`true` \| `false` \| `1` \| `0`) | `false` | **Worker startup rule**: Initiates the project worker. If passed with `--mode`, starts the worker (if stopped) and opens the window — or if already running, simply opens the window. If passed **without** `--mode`, starts the worker in background without opening any window. If omitted or `false` when the project is stopped, displays `"project not start"` and does not start the worker. |
@@ -586,25 +638,25 @@ The application supports command-line parameters passed to the Electron executab
 ### Syntax Variations Supported
 
 All parameters support standard CLI formats:
-- Space-separated: `--project "project0" --mode dashboard --fullscreen true --start`
-- Start worker only (no window): `--project "project0" --start`
-- Stop worker only (no window): `--project "project0" --stop`
-- Equals sign: `--project=project0 --mode=dashboard --fullscreen=true --start=true`
-- Single dash: `-project project0 -mode dashboard -fullscreen true -start`
+- Space-separated: `--project "Main" --mode dashboard --fullscreen true --start`
+- Start worker only (no window): `--project "Main" --start`
+- Stop worker only (no window): `--project "Main" --stop`
+- Equals sign: `--project=Main --mode=dashboard --fullscreen=true --start=true`
+- Single dash: `-project Main -mode dashboard -fullscreen true -start`
 - Flag style for booleans: `--fullscreen --start --stop` (evaluates to `true`)
 - Values with surrounding quotes are automatically stripped: `--project "\"Main\""` -> `"Main"`
 
 ### Business Rules & Architecture Flow
 
 1. **Background Service Detection & Windowless Control:**
-   - **Stop Action (`--stop`):** If `--stop` (or `--stop true`) is passed, `CommandLineService` halts the project worker via `ChildProcessManagerRED.stopWorker(project.id, project.name)`, logs the action, and exits without opening any window.
-   - **Start Only Action (`--project ... --start` without `--mode`):** If `--start` is passed without `--mode`, `CommandLineService` initiates the project worker (if not already running) and exits without opening any window.
+   - **Stop Action (`--stop`):** If `--stop` (or `--stop true`) is passed, `CommandLineService` stops the project worker via `ChildProcessManagerRED.stopWorker(project.id)`, logs the action, and opens no window. The app continues in the tray.
+   - **Start Only Action (`--project ... --start` without `--mode`):** If `--start` is passed without `--mode`, `CommandLineService` initiates the project worker (if not already running) and opens no window. The app continues in the tray.
    - **Start with Window (`--project ... --mode <dashboard|editor> [--start]`):**
      - Checks if the project's port/URL is already responding.
      - If Node-RED is already responding: simply opens the `BrowserWindow` directly without restarting or duplicating workers (even if `--start` is passed).
      - If Node-RED is **not** responding:
        - If `--start` was passed: starts the worker via `ChildProcessManagerRED.starWorker(...)` and opens the window.
-       - If `--start` was omitted or `false`: displays `"project not start"` (via `dialog.showMessageBoxSync` and `Logger.info`) and aborts without opening a blank window.
+       - If `--start` was omitted or `false`: displays `"project not start"` (a dialog and the app log) and aborts without opening a blank window.
 
 2. **Single-Instance Lock Behavior (`windowMain.js`):**
    - When the user launches a shortcut while the application is already running in the tray/desktop:
@@ -621,12 +673,12 @@ All parameters support standard CLI formats:
 
 4. **Executable Click Without Parameters (Second-Instance Rule):**
    - When the user launches `NodeRedDesktop.exe` without any CLI parameters while an instance is already running:
-     - **If any user window is already open:** Restores, shows, focuses, and brings the open window(s) to the front (`win.restore()`, `win.show()`, `win.focus()`, `win.moveTop()`). Offscreen helper windows (such as `top.icons`) are excluded from this check.
+     - **If any user window is already open:** Restores, shows, focuses, and brings the open window(s) to the front (`win.restore()`, `win.show()`, `win.focus()`, `win.moveTop()`).
      - **If no user window is open (app running purely in background / tray):** Reads the current `settings.json` and opens the window configured in `settings.app.startupProjectWindow` (`url`, `fullscreen`), ensuring the worker for `startupProjectWindow.id` is started if needed.
 
 ## 15. Project and Settings Transfer
 
-The **Import / Export** tab uses `electron/services/ProjectTransfer.js` through routes in `electron/ipc-handlers/transfer.js`. The service uses Windows `bin/7zip/7za.exe`. The `.nrd` file is a ZIP containing `settings.json` and selected project directories under `projects/<project-id>/`. Project files can contain credentials and other sensitive data.
+The **Import / Export** tab uses `electron/services/ProjectTransfer.js` through routes in `electron/ipc-handlers/transfer.js`. The service uses Windows `bin/7zip/7za.exe`. An export does not include the Git folder of a project, and an import does not make its link again. The `.nrd` file is a ZIP containing `settings.json` and selected project directories under `projects/<project-id>/`. Project files can contain credentials and other sensitive data.
 
 Export selects projects and the redundancy, service, and startupProjectWindow sections independently. The service stages the chosen project directories and archives only selected settings. Import validates and extracts the archive into temporary staging, then compares projects by ID or case-insensitive name and each available settings section against current settings. The review shows current and incoming values and allows individual selections, initially unchecked.
 

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import Settings_file from "../services/Settings_file.js";
 
-const MAX_BYTES = 256 * 1024;
+const MAX_BYTES = 64 * 1024;
 
 class ProjectLog {
   // The last lines of the newest log file. Its name starts with the date.
