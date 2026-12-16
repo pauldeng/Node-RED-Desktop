@@ -1,9 +1,10 @@
 // Settings_file.js
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'path';
 import { app } from 'electron';
 import Logger from './Logger.js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 
@@ -138,61 +139,19 @@ class Settings_file {
     return readSettings(filePath);
   }
 
-  isProjectUrl(urlString) {
-    if (!urlString || typeof urlString !== 'string') return false;
-    try {
-      const parsed = new URL(urlString);
-      const hostname = parsed.hostname.toLowerCase();
-      const port = parsed.port;
+  // Trust this PC, or exactly the certificate that a project is configured to use.
+  trustsCertificate(url, { data }) {
+    const { hostname } = new URL(url);
+    if (/^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(hostname)) return true;
 
-      if (
-        hostname === 'localhost' ||
-        hostname === '127.0.0.1' ||
-        hostname === '::1' ||
-        hostname === '[::1]' ||
-        hostname.endsWith('.localhost') ||
-        hostname.endsWith('.local')
-      ) {
-        return true;
+    return this.#cachedSettings.projects.some(({ settings: { https } }) => {
+      try {
+        return https?.enabled === true && new X509Certificate(readFileSync(https.cert)).raw.equals(new X509Certificate(data).raw);
+      } catch {
+        return false; // a certificate that cannot be read
       }
-
-      // Private IPv4 ranges (RFC 1918)
-      if (/^(127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(192\.168\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(10\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-
-      if (this.#cachedSettings?.projects && Array.isArray(this.#cachedSettings.projects)) {
-        return this.#cachedSettings.projects.some((p) => {
-          try {
-            const adminUrl = p.UrlAdmin ? new URL(p.UrlAdmin) : null;
-            const dashUrl = p.UrlDashboard ? new URL(p.UrlDashboard) : null;
-            const defaultPort = parsed.protocol === 'https:' ? '443' : '80';
-            const reqPort = port || defaultPort;
-
-            const matchAdmin =
-              adminUrl &&
-              adminUrl.hostname.toLowerCase() === hostname &&
-              (adminUrl.port || (adminUrl.protocol === 'https:' ? '443' : '80')) === reqPort;
-
-            const matchDash =
-              dashUrl &&
-              dashUrl.hostname.toLowerCase() === hostname &&
-              (dashUrl.port || (dashUrl.protocol === 'https:' ? '443' : '80')) === reqPort;
-
-            return Boolean(matchAdmin || matchDash);
-          } catch {
-            return false;
-          }
-        });
-      }
-    } catch {
-      return false;
-    }
-    return false;
+    });
   }
-
-
 
   async Createfolder(ipatch) {
     try {
@@ -264,6 +223,7 @@ class Settings_file {
               httpAdminRoot: "/red/admin",
               httpNodeRoot: "/",
               uiPort: 1880,
+              uiHost: "127.0.0.1",
               ui: {
                 path: "/"
               },
