@@ -1,6 +1,7 @@
 <template>
   <v-dialog
-    v-model:model-value="visible"
+    :model-value="visible"
+    @update:model-value="requestClose"
     :width="dialogWidth"
     :max-width="dialogMaxWidth"
     content-class="project-dialog-overlay-content"
@@ -9,7 +10,7 @@
       <v-toolbar flat density="compact">
         <v-toolbar-title>{{ dialogTitle }}</v-toolbar-title>
         <v-spacer />
-        <v-btn icon @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
+        <v-btn icon @click="requestClose"><v-icon>mdi-close</v-icon></v-btn>
       </v-toolbar>
 
       <div v-if="submitType === 'update'" class="panel-tabs-wrapper">
@@ -17,7 +18,7 @@
           <v-tab value="settings">SETTINGS</v-tab>
           <v-tab value="info">INFO</v-tab>
           <v-tab value="log">LOG</v-tab>
-          <v-tab v-if="isProjectRunning" value="editor">EDITOR</v-tab>
+          <v-tab v-if="isProjectRunning || editorUrl !== null" value="editor">EDITOR</v-tab>
           <v-tab v-if="isProjectRunning" value="dashboard">DASHBOARD</v-tab>
         </v-tabs>
       </div>
@@ -35,6 +36,14 @@
             'project-dialog-panel-host--fill': activePanel === 'log' || activePanel === 'editor' || activePanel === 'dashboard'
           }"
         >
+          <!-- Only hidden on the other tabs: if it is removed, the flow changes in it are lost. -->
+          <ProjectDialogPreviewPanel
+            v-if="editorUrl !== null"
+            v-show="activePanel === 'editor'"
+            panel-type="editor"
+            :url="editorUrl"
+          />
+
           <ProjectDialogLog
             v-if="activePanel === 'log'"
             ref="projectDialogLogRef"
@@ -47,9 +56,9 @@
           />
 
           <ProjectDialogPreviewPanel
-            v-else-if="(activePanel === 'editor' || activePanel === 'dashboard') && isProjectRunning"
-            :panel-type="activePanel"
-            :url="activePanel === 'editor' ? local.UrlAdmin : local.UrlDashboard"
+            v-else-if="activePanel === 'dashboard' && isProjectRunning"
+            panel-type="dashboard"
+            :url="local.UrlDashboard"
           />
 
           <ProjectDialogInfo
@@ -62,7 +71,7 @@
           />
 
           <ProjectDialogSettings
-            v-else
+            v-else-if="activePanel === 'settings'"
             :local="local"
             :errors="errors"
             :submit-type="submitType"
@@ -82,8 +91,32 @@
 
       <v-card-actions v-if="!isPreviewPanel" class="project-dialog-actions">
         <v-spacer />
-        <v-btn variant="text" color="grey" @click="onClose">Cancel</v-btn>
+        <v-btn variant="text" color="grey" @click="requestClose">Cancel</v-btn>
         <v-btn color="success" @click="onSave">{{ submitLabel }}</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-model="closeWarning" max-width="420">
+    <v-card>
+      <v-card-title class="text-h6">
+        Close the editor?
+      </v-card-title>
+
+      <v-card-text>
+        Changes that you did not deploy will be lost.
+      </v-card-text>
+
+      <v-card-actions>
+        <v-spacer />
+
+        <v-btn color="grey" @click="closeWarning = false">
+          Keep open
+        </v-btn>
+
+        <v-btn color="red" @click="onClose">
+          Close editor
+        </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -156,6 +189,9 @@ const emit = defineEmits(["update:modelValue", "save"]);
 
 const visible = ref(props.modelValue);
 const activePanel = ref("settings");
+// Set at the first use of the EDITOR tab. A copy, because an edit of the URL in the form must not reload the editor.
+const editorUrl = ref(null);
+const closeWarning = ref(false);
 const projectDialogLogRef = ref(null);
 
 const projectLogText = ref("");
@@ -235,7 +271,14 @@ const emptyProject = JSON.stringify(local);
 let statusTimer = null;
 let logTimer = null;
 
+// The main process shows the warning (will-prevent-unload).
+function onBeforeUnload(event) {
+  if (editorUrl.value !== null) event.preventDefault();
+}
+window.addEventListener("beforeunload", onBeforeUnload);
+
 onUnmounted(() => {
+  window.removeEventListener("beforeunload", onBeforeUnload);
   stopStatusPolling();
   stopLogPolling();
 });
@@ -287,6 +330,7 @@ watch(
 watch(
   () => activePanel.value,
   (panel) => {
+    if (panel === "editor") editorUrl.value ??= local.UrlAdmin;
     if (panel === "log" && visible.value && props.submitType === "update") {
       if (!isLogPinnedToBottom.value) {
         restoreLogScrollPosition();
@@ -303,7 +347,7 @@ watch(
 watch(
   () => isProjectRunning.value,
   (running) => {
-    if (!running && (activePanel.value === "editor" || activePanel.value === "dashboard")) {
+    if (!running && activePanel.value === "dashboard") {
       activePanel.value = "settings";
     }
   }
@@ -558,13 +602,18 @@ async function onSave() {
 
   if (payloadAddProject.status === true) {
     notify.success("Project saved successfully");
-    visible.value = false;
+    requestClose();
   }
 }
 
+function requestClose() {
+  if (editorUrl.value === null) onClose();
+  else closeWarning.value = true;
+}
+
 function onClose() {
-  stopLogPolling();
-  stopStatusPolling();
+  closeWarning.value = false;
+  editorUrl.value = null;
   activePanel.value = "settings";
   visible.value = false;
 }

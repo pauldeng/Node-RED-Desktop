@@ -4,10 +4,12 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import Settings_file from "../Settings_file.js";
+import ElectronWindow from "./ElectronWindow.js";
 
 export default async function () {
     Menu.setApplicationMenu(null);
-    const top = {}; // prevent gc to keep windows
+    app.on("window-all-closed", () => {}); // the app and its flows continue in the tray
+    const top = {}; // prevent gc to keep the tray icon
     let mainWindow = null;
 
     // __dirname replacement para ESM
@@ -53,11 +55,6 @@ export default async function () {
 
         top.tray.setToolTip(tooltip);
         top.tray.setContextMenu(menu);
-
-        top.icons = new BrowserWindow({
-            show: false,
-            webPreferences: { offscreen: true },
-        });
     };
 
     if (app.isReady()) {
@@ -146,6 +143,8 @@ export default async function () {
                 preload: path.join(__dirname, "windowMain_Preload.js"),
             },
         });
+
+        ElectronWindow.warnBeforeUnload(mainWindow);
 
         mainWindow.on("closed", () => {
             mainWindow = null;

@@ -69,22 +69,25 @@ class ElectronWindow {
             winde.webContents.openDevTools();
         }
 
-        // Captures when the page attempts to prevent unloading
+        this.warnBeforeUnload(winde);
+        winde.loadURL(iURL);
+        return winde;
+    }
+
+    // Without this, Electron refuses to close a window that has unsaved changes, and shows nothing.
+    warnBeforeUnload(winde) {
         winde.webContents.on("will-prevent-unload", (event) => {
             const choice = dialog.showMessageBoxSync(winde, {
                 type: "question",
-                buttons: ["Exit without saving", "Cancel"],
+                title: "Node-RED Desktop",
+                buttons: ["Close editor", "Keep open"],
                 defaultId: 1,
-                message: "You have unsaved changes. Are you sure you want to exit?",
+                cancelId: 1,
+                message: "Close the editor?",
+                detail: "Changes that you did not deploy will be lost.",
             });
-            if (choice === 0) {
-                event.preventDefault(); // close
-                winde.destroy();
-            }
+            if (choice === 0) event.preventDefault(); // lets the window close
         });
-
-        winde.loadURL(iURL);
-        return winde;
     }
 
     async BrowserWindow(iConfig, iFile , iFileParameter) {
