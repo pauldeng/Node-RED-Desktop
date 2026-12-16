@@ -23,8 +23,8 @@ class ElectronWindow {
         if (existing) {
             if (existing.loadFailed) existing.loadURL(iURL);
             if (existing.isMinimized()) existing.restore();
-            existing.setFullScreen(iFullScreen);
             existing.show();
+            existing.setFullScreen(iFullScreen); // after show(): on Windows, show() can undo it
             existing.focus();
             existing.moveTop();
             return existing;
