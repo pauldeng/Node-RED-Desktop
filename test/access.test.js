@@ -170,3 +170,37 @@ test('the app accepts the certificate of a project, and no other bad certificate
   await sleep(1500);
   assert.equal(requests, 0);
 });
+
+test('a static folder cannot show the private data of the app', async t => {
+  const app = await App.create(t);
+  app.writeSettings(settings(project('Main', await freePort())));
+  const link = path.join(app.dir, 'link');
+  fs.symlinkSync(app.data, link);
+  const early = path.join(app.dir, 'early'); // the project folder does not exist before the first start
+  fs.symlinkSync('Node-RED/Main', early);
+  await app.start();
+  await app.openManager();
+
+  await app.click('.name-chip', 'Main');
+  for (const folder of ['.', 'Node-RED/Main/not-there', link, early]) {
+    await app.type('input[title="Select static folder"]', folder);
+    await app.click('.v-dialog .v-btn', 'update');
+    assert.match(await app.message(), /without a login/, folder);
+    await app.screenshot('static-refused');
+    assert.equal(app.readSettings().projects[0].settings.StaticFolder, 'static');
+    await messageGone(app);
+  }
+
+  await app.type('input[title="Select static folder"]', 'not-there-yet');
+  await app.click('.v-dialog .v-btn', 'update');
+  assert.equal(await app.message(), 'Project saved successfully');
+});
+
+test('the app opens only http and https addresses', async t => {
+  const app = await App.create(t);
+  app.writeSettings(settings(project('Main', await freePort(), { UrlAdmin: 'file:///etc/hostname' })));
+  await app.start();
+  await app.openManager();
+  await openEditor(app, 'Main');
+  await until('the app refuses', () => app.log.includes('Only http and https addresses are permitted: file:///etc/hostname'));
+});

@@ -4,7 +4,7 @@ import { app, BrowserWindow } from 'electron';
 import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
-import { allowedName, equalName, ownFolder } from '../services/ProjectTransfer.js';
+import { allowedName, checkStaticFolder, equalName, ownFolder } from '../services/ProjectTransfer.js';
 import { randomUUID } from 'crypto';
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 import Logger from "../services/Logger.js";
@@ -114,6 +114,7 @@ class ControlProject {
     async add(iPayload) {
         try {
             const adminAuth = await readAdminAuth(iPayload);
+            await checkStaticFolder(iPayload.settings.StaticFolder);
             const id = randomUUID();
 
             await Settings_file.update(settings => {
@@ -145,6 +146,7 @@ class ControlProject {
     async update(iPayload) {
         try {
             const adminAuth = await readAdminAuth(iPayload);
+            await checkStaticFolder(iPayload.settings.StaticFolder);
 
             await Settings_file.update(settings => {
                 const index = settings.projects.findIndex(p => p.id === iPayload.id);
