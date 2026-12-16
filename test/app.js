@@ -91,7 +91,7 @@ export class App {
   // Starts the app. With `args`, this is also how a desktop shortcut calls a running app.
   launch(...args) {
     const exe = path.join(this.dir, packaged ? 'NodeRedDesktop' : 'electron');
-    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', ...this.profileArgs, '--remote-debugging-port=0', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, [...(packaged ? [] : [repo]), '--ozone-platform=x11', ...this.profileArgs, '--remote-debugging-port=0', '--host-resolver-rules=MAP api.github.com ~NOTFOUND', '--proxy-server=direct://', ...args], { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { this.log += data; });
     child.exited = new Promise(resolve => child.once('exit', resolve));
     return child;
@@ -212,6 +212,18 @@ export class App {
     await sleep(150);
   }
 
+  // Makes a small program the default one for folders and web addresses. Returns what the app opened with it.
+  defaultProgram() {
+    const opened = path.join(this.dir, 'opened.txt'), program = path.join(this.dir, 'program.sh');
+    fs.writeFileSync(program, `#!/bin/sh\necho "$1" >> '${opened}'\n`, { mode: 0o755 });
+    const types = ['inode/directory', 'inode/mount-point', 'x-scheme-handler/http', 'x-scheme-handler/https'];
+    fs.mkdirSync(path.join(this.dir, 'xdg/applications'), { recursive: true });
+    fs.writeFileSync(path.join(this.dir, 'xdg/applications/program.desktop'), `[Desktop Entry]\nType=Application\nName=Program\nExec="${program}" %u\nMimeType=${types.join(';')};\n`);
+    fs.writeFileSync(path.join(this.dir, 'xdg/mimeapps.list'), `[Default Applications]\n${types.map(type => `${type}=program.desktop\n`).join('')}`);
+    Object.assign(this.env, { XDG_CURRENT_DESKTOP: 'GNOME', XDG_DATA_HOME: path.join(this.dir, 'xdg'), XDG_CONFIG_HOME: path.join(this.dir, 'xdg') });
+    return () => fs.existsSync(opened) ? fs.readFileSync(opened, 'utf8').trim().split('\n') : [];
+  }
+
   // Asks the window to close, as its X button does.
   closeWindow() {
     const id = this.xdotool('getwindowfocus');
@@ -224,6 +236,16 @@ class Event(c.Structure): _fields_ = [('type', c.c_int), ('serial', L), ('sent',
 e = Event(33, 0, 1, d, ${id}, atom(b'WM_PROTOCOLS'), 32, (L * 5)(atom(b'WM_DELETE_WINDOW')))
 x.XSendEvent(d, L(${id}), 0, L(0), c.byref(e)); x.XSync(d, 0)`], { env: this.env });
     return sleep(500);
+  }
+
+  // Clicks a button of a native message box. The buttons have equal widths at the bottom.
+  async clickDialog(title, index, count) {
+    const id = await until(`dialog ${title}`, () => this.xdotool('search', '--onlyvisible', '--name', `^${title}$`));
+    await sleep(500);
+    const { X, Y, WIDTH, HEIGHT } = Object.fromEntries(this.xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('=')));
+    await this.moveTo([Math.round(+X + WIDTH * (index + 0.5) / count), +Y + +HEIGHT - 24]);
+    this.xdotool('click', 1);
+    await sleep(300);
   }
 
   // Clicks a field, removes its text, and types.

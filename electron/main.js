@@ -6,10 +6,13 @@ import path from 'path';
 import ChildProcessManagerRED from "./services/childProcess/ChildProcessManagerRED.js";
 import electronTray from "./services/electron/electronTray.js";
 import windowMain from "./services/electron/windowMain.js";
+import windowRules from "./services/electron/windowRules.js";
 import Settings_file, { isPortable } from "./services/Settings_file.js";
 import { applySystemOptions } from "./model/AppSettings.js";
 import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
+import Logger from "./services/Logger.js";
+import versionCheck from "./services/versionCheck.js";
 
 import { fileURLToPath } from 'url';
 
@@ -49,13 +52,13 @@ async function start() {
 
   await app.whenReady();
   if (folderError) throw folderError;
+  windowRules();
 
   // IMPORTA MÓDULOS DINAMICAMENTE (boa prática no Electron ESM)
   const { default: redudancy } = await import("./services/redundancy/redundacy.js");
   const { registerProjectRoutes } = await import("./ipc-handlers/project.js");
   const { registerSettingsRoutes } = await import("./ipc-handlers/settings.js");
   const { registerTransferRoutes } = await import("./ipc-handlers/transfer.js");
-  const { default: Logger } = await import("./services/Logger.js");
 
   Logger.info("starting application");
 
@@ -88,6 +91,9 @@ async function start() {
   }
   
   Logger.info("application started");
+  // A shortcut that only starts or stops a project shows no window.
+  const { hasProject, mode, start, stop } = CommandLineService.parseArgs();
+  if (!hasProject || !(stop || (start && !mode))) versionCheck();
 
 }
 
@@ -103,7 +109,7 @@ app.on("certificate-error", (event, webContents, url, error, certificate, callba
 
 // inicia o app
 start().catch((error) => {
-  console.error(error);
+  Logger.error(error);
   dialog.showErrorBox("Node-RED Desktop could not start", error.message);
   app.exit(1);
 });

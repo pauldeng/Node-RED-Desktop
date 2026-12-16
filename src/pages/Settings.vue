@@ -48,6 +48,9 @@
           <v-select class="mb-6" :items="themeOptions" item-title="title" item-value="value"
             v-model="settingsJson.app.theme" density="comfortable" hide-details />
 
+          <v-checkbox v-if="isPortable" class="mb-6" v-model="settingsJson.app.checkVersions" label="Check for new versions at the start" persistent-hint
+            hint="The app asks GitHub, and GitHub sees your IP address." />
+
           <div v-if="isWindows">
             <h3 class="subheading mt-8">Windows service</h3>
 
@@ -133,6 +136,7 @@ const settingsJson = reactive({
     theme: "dark",
     openAtLogin: false,
     keepAwake: false,
+    checkVersions: true,
     startupProjectWindow: {
       enabled: null,
       fullscreen: false,
@@ -199,6 +203,7 @@ function rendersettingsJson(iPayload) {
   if (cleanPayload.app && !cleanPayload.app.theme) {
     cleanPayload.app.theme = "dark";
   }
+  cleanPayload.app.checkVersions ??= true;
   if (cleanPayload.service && cleanPayload.app) {
     if (!cleanPayload.app.service) {
       cleanPayload.app.service = cleanPayload.service;

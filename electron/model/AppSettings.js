@@ -45,6 +45,7 @@ class RedudancySettings {
       app.openAtLogin = openAtLogin;
       app.keepAwake = keepAwake;
       app.theme = iPayload.app.theme || "dark";
+      app.checkVersions = iPayload.app.checkVersions !== false;
 
       settings_file.app.startupProjectWindow = {
         enabled: iPayload.app.startupProjectWindow.enabled,

@@ -1,12 +1,12 @@
 // tray.mjs (ou tray.js se "type": "module" no package.json)
-import { app, nativeImage, nativeTheme, Tray, Menu, BrowserWindow, screen } from "electron";
+import { app, nativeImage, nativeTheme, Tray, Menu, BrowserWindow, screen, shell } from "electron";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import Settings_file from "../Settings_file.js";
 import ElectronWindow from "./ElectronWindow.js";
-import Logger from "../Logger.js";
+import Logger, { logsFolder } from "../Logger.js";
 
 export default async function () {
     Menu.setApplicationMenu(null);
@@ -52,6 +52,8 @@ export default async function () {
                     openWindow("projects");
                 },
             },
+            { type: "separator" },
+            { label: "Open logs folder", click: () => shell.openPath(logsFolder) },
             { type: "separator" },
             { role: "Quit" },
         ]);
