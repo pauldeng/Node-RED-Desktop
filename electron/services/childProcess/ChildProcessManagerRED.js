@@ -42,9 +42,7 @@ class ChildProcessManagerRED {
 
   // para todos os workers
   async stopAll() {
-    this.#child_process.forEach(element => {
-      this.#stopWorkerNodeRed(element.id);
-    });
+    await Promise.all([...this.#child_process].map(element => this.#stopWorkerNodeRed(element.id, element.name)));
   }
 
   async starWorker(iID, iName) {
@@ -244,20 +242,28 @@ class ChildProcessManagerRED {
       element.retryTimer = null;
     }
 
+    if (element.stopped) return element.stopped;
+
     if (element.child_process) {
       const child = element.child_process;
       child.removeAllListeners('exit');
       
-      return new Promise((resolve) => {
+      element.stopped = new Promise((resolve) => {
+        const limit = setTimeout(() => {
+          Logger.error(`${iName}: no stop in 10 seconds. The app ends the process.`);
+          child.kill('SIGKILL');
+        }, 10_000);
         child.once('exit', () => {
+          clearTimeout(limit);
           const idx2 = this.#child_process.findIndex(el => el.id == iID);
           if (idx2 !== -1) {
             this.#child_process.splice(idx2, 1);
           }
           resolve();
         });
-        child.kill();
+        child.send({ cmd: 'stop' });
       });
+      return element.stopped;
     } else {
       this.#child_process.splice(idx, 1);
     }

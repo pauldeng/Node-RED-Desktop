@@ -98,6 +98,9 @@ function sanitizePackageName(name) {
   // Add a simple route for static content served from 'public'
   app.use('/', express.static(settings_read.StaticPatch));
 
+  // A node that does not close must not use all of the 10 seconds: Node-RED saves the context after the nodes close.
+  settings_read.nodeCloseTimeout ??= 7000;
+
   // Initialise the runtime with a server and settings
   RED.init(server, settings_read);
 
@@ -117,8 +120,36 @@ function sanitizePackageName(name) {
     }
   });
 
+  let stopping = false;
+  let metricsTimer;
+
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(1), 10_000);
+    clearInterval(metricsTimer);
+    server.close(); // Do not wait: an open editor keeps its connection.
+    try {
+      await started;
+      await RED.stop();
+    } catch (err) {
+      console.error('Error during stop:', err);
+    }
+    process.exit(0);
+  }
+
+  process.on('message', (msg) => { if (msg?.cmd === 'stop') stop(); });
+  process.on('disconnect', stop); // The app quit or crashed.
+  // If the app crashed, nobody reads the output. A failed write must not end the stop procedure.
+  process.stdout.on('error', () => {});
+  process.stderr.on('error', () => {});
+
   // Start the runtime
-  RED.start().then(() => {
+  const started = RED.start();
+  if (!process.connected) stop(); // The app ended while this file loaded.
+  started.then(() => {
+    if (stopping) return;
+
     const payload = {
       name: jsonParam.name,
       cmd: 'started',
@@ -128,7 +159,7 @@ function sanitizePackageName(name) {
     };
 
     if (typeof process.send === 'function') {
-      process.send(JSON.stringify(payload));
+      process.send(JSON.stringify(payload), () => {});
     } else {
       // fallback log if not running as child process
       // console.log('Child payload:', payload);
@@ -138,7 +169,7 @@ function sanitizePackageName(name) {
     let prevCpu = process.cpuUsage();
     let prevHr = process.hrtime.bigint();
     let prevRu = process.resourceUsage();
-    setInterval(() => {
+    metricsTimer = setInterval(() => {
       const memory = process.memoryUsage();
       const nowHr = process.hrtime.bigint();
       const elapsedUs = Number(nowHr - prevHr) / 1000;
@@ -167,7 +198,7 @@ function sanitizePackageName(name) {
       };
 
       if (typeof process.send === 'function') {
-        process.send(JSON.stringify(metrics));
+        process.send(JSON.stringify(metrics), () => {});
       }
     }, 1000);
   });
