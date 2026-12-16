@@ -9,6 +9,7 @@ import windowRules from "./services/electron/windowRules.js";
 import Settings_file from "./services/Settings_file.js";
 import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
+import Logger from "./services/Logger.js";
 
 import { fileURLToPath } from 'url';
 async function start() {
@@ -25,7 +26,6 @@ async function start() {
   const { registerProjectRoutes } = await import("./ipc-handlers/project.js");
   const { registerSettingsRoutes } = await import("./ipc-handlers/settings.js");
   const { registerTransferRoutes } = await import("./ipc-handlers/transfer.js");
-  const { default: Logger } = await import("./services/Logger.js");
 
   Logger.info("starting application");
 
@@ -69,7 +69,7 @@ app.on("certificate-error", (event, webContents, url, error, certificate, callba
 
 // inicia o app
 start().catch((error) => {
-  console.error(error);
+  Logger.error(error);
   dialog.showErrorBox("Node-RED Desktop could not start", error.message);
   app.exit(1);
 });
