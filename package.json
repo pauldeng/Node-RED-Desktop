@@ -2,6 +2,7 @@
   "name": "Node-RED-Desktop",
   "private": true,
   "version": "2.9.0",
+  "repository": "https://github.com/pauldeng/Node-RED-Desktop",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
