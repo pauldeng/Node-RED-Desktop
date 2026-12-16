@@ -230,6 +230,8 @@ const local = reactive({
   }
 });
 
+const emptyProject = JSON.stringify(local);
+
 let statusTimer = null;
 let logTimer = null;
 
@@ -245,7 +247,8 @@ watch(
   () => props.project,
   (p) => {
     if (!p) return;
-    Object.assign(local, JSON.parse(JSON.stringify(p)));
+    // Start from the defaults, or values from the last project opened would carry over.
+    Object.assign(local, JSON.parse(emptyProject), JSON.parse(JSON.stringify(p)));
     if (!("description" in p)) {
       local.description = "";
     }
@@ -341,7 +344,7 @@ watch(
         user.password = "";
       }
 
-      if (user.permissions !== "read" && user.permissions !== "*") {
+      if (user.permissions == null) {
         user.permissions = "*";
       }
     });

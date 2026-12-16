@@ -27,213 +27,136 @@ function hasDuplicateUsernames(users) {
     return false;
 }
 
+// Applies the form's own fields to a project and keeps everything else it contains.
+function applyForm(project, form, adminAuth) {
+    const uiPort = Number(form.uiPort);
+    if (!Number.isInteger(uiPort) || uiPort < 1 || uiPort > 65535) {
+        throw new Error("Port must be a whole number from 1 to 65535.");
+    }
+
+    const old = project.settings ?? {};
+    const next = form.settings;
+
+    return {
+        ...project,
+        "description": form.description ?? "",
+        "version": form.version ?? "0.0.1",
+        "uiPort": uiPort,
+        "autoStart": form.autoStart,
+        "autoRestart": form.autoRestart ?? true,
+        "UrlAdmin": form.UrlAdmin,
+        "UrlDashboard": form.UrlDashboard,
+        "adminAuth": form.adminAuth,
+        "settings": {
+            "ui": { "path": "/" },
+            "functionGlobalContext": {},
+            "telemetry": { "enabled": false, "updateNotification": false },
+            "contextStorage": {
+                "default": "memoryOnly",
+                "memoryOnly": { module: 'memory' },
+                "file": { module: 'localfilesystem' }
+            },
+            ...old,
+            "flowFile": next.flowFile,
+            "httpAdminRoot": next.httpAdminRoot,
+            "httpNodeRoot": next.httpNodeRoot,
+            "uiPort": uiPort,
+            "editorTheme": {
+                "tours": false,
+                ...old.editorTheme,
+                "page": { ...old.editorTheme?.page, "title": next.editorTheme.page.title },
+                "projects": { ...old.editorTheme?.projects, "enabled": next.editorTheme.projects.enabled }
+            },
+            "userDir": path.join(diretorioExecucao, "Node-RED", project.name),
+            "StaticPatch": path.resolve(diretorioExecucao, next.StaticFolder || "static"),
+            "StaticFolder": next.StaticFolder,
+            "adminAuth": adminAuth && {
+                ...old.adminAuth,
+                ...adminAuth,
+                "users": adminAuth.users.map(user => ({
+                    ...old.adminAuth?.users?.find(u => u.username === user.username),
+                    ...user
+                }))
+            },
+            "https": {
+                ...old.https,
+                "enabled": next.https.enabled,
+                "key": next.https.key,
+                "cert": next.https.cert
+            }
+        }
+    };
+}
+
+async function readAdminAuth(form) {
+    if (form.adminAuth != true) {
+        return null;
+    }
+
+    const users = Array.isArray(form.settings?.adminAuth?.users) ? form.settings.adminAuth.users : [];
+    if (hasDuplicateUsernames(users)) {
+        throw new Error("Duplicate usernames are not allowed.");
+    }
+
+    return await Password_settings.enable_password_writing(users);
+}
+
+function refreshWindows() {
+    BrowserWindow.getAllWindows().forEach(win => {
+        win.webContents.send("ctl_serverConfig_uploadProject_msg", { texto: 'refresh' });
+    });
+}
+
 class ControlProject {
 
     async add(iPayload) {
-
         try {
+            const adminAuth = await readAdminAuth(iPayload);
+            const id = randomUUID();
 
-            var settings_file = await Settings_file.getFile();
-
-            //Check Project exist
-            const ProjectNameCheck = settings_file.projects.some(u => u.name === iPayload.name);
-
-            var result = {}
-
-            if (ProjectNameCheck == false) {
-
-                //Patch node-red exe
-                const NodeRedPath = path.join(diretorioExecucao, "Node-RED", iPayload.name);
-
-                //static http
-                var StaticPatch = path.resolve(diretorioExecucao, iPayload.settings.StaticFolder || "static");
-
-                var adminAuth = null;
-                //CheckPassword
-                if (iPayload.adminAuth == true) {
-                    const users = Array.isArray(iPayload?.settings?.adminAuth?.users) ? iPayload.settings.adminAuth.users : [];
-                    if (hasDuplicateUsernames(users)) {
-                        return { "status": false, "message": "Duplicate usernames are not allowed." };
-                    }
-
-                    adminAuth = await Password_settings.enable_password_writing(iPayload.settings.adminAuth.users);
+            await Settings_file.update(settings => {
+                if (settings.projects.some(p => p.name === iPayload.name)) {
+                    throw new Error("Project name already exists.");
                 }
 
-                var id = randomUUID()
-
-                var newProject = {
-                    "name": iPayload.name,
-                    "id": id,
-                    "description": iPayload.description ?? "",
-                    "version": iPayload.version ?? "0.0.1",
-                    "uiPort": parseInt(iPayload.uiPort),
-                    "autoStart": iPayload.autoStart,
-                    "autoRestart": iPayload.autoRestart ?? true,
-                    "UrlAdmin": iPayload.UrlAdmin,
-                    "UrlDashboard": iPayload.UrlDashboard,
-                    "adminAuth": iPayload.adminAuth,
-                    "settings": {
-                        "flowFile": iPayload.settings.flowFile,
-                        "httpAdminRoot": iPayload.settings.httpAdminRoot,
-                        "httpNodeRoot": iPayload.settings.httpNodeRoot,
-                        "uiPort": parseInt(iPayload.uiPort),
-                        "ui": {
-                            "path": "/"
-                        },
-                        "editorTheme": {
-                            "page": {
-                                "title": iPayload.settings.editorTheme.page.title
-                            },
-                            "projects": {
-                                "enabled": iPayload.settings.editorTheme.projects.enabled
-                            },
-                            "tours": false
-                        },
-                        "userDir": NodeRedPath,
-                        "StaticPatch": StaticPatch,
-                        "functionGlobalContext": iPayload.settings.functionGlobalContext,
-                        "adminAuth": adminAuth,
-                        "StaticFolder": iPayload.settings.StaticFolder,
-                        "https": {
-                            "enabled": iPayload.settings.https.enabled,
-                            "key": iPayload.settings.https.key,
-                            "cert": iPayload.settings.https.cert
-                        },
-                        "telemetry": {
-                            "enabled": iPayload.settings.telemetry.enabled,
-                            "updateNotification": iPayload.settings.telemetry.updateNotification
-                        },
-                        "contextStorage": {
-                            "default": "memoryOnly",
-                            "memoryOnly": { module: 'memory' },
-                            "file": { module: 'localfilesystem' }
-                        }
-                    }
-                }
-
-
-                settings_file.projects.push(newProject)
-
-                await Settings_file.WriteFile(settings_file);
-
-                if (iPayload.autoStart == true) {
-                    await ChildProcessManagerRED.starWorker(id, iPayload.name)
-                }
-
-                Logger.info(`${iPayload.name} created`)
-                result = { "status": true }
-            } else {
-                result = { "status": false, "message": "Project name already exists." }
-            }
-
-            BrowserWindow.getAllWindows().forEach(win => {
-                win.webContents.send("ctl_serverConfig_uploadProject_msg", { texto: 'refresh' });
+                settings.projects.push(applyForm({ "name": iPayload.name, id }, iPayload, adminAuth));
             });
 
-            return result
+            if (iPayload.autoStart == true) {
+                await ChildProcessManagerRED.starWorker(id, iPayload.name)
+            }
 
-        } catch {
-            return { "status": false }
+            Logger.info(`${iPayload.name} created`)
+            refreshWindows();
+            return { "status": true }
+
+        } catch (error) {
+            Logger.error(`Could not create project: ${error}`)
+            return { "status": false, "message": error.message }
         }
-
     }
 
     async update(iPayload) {
         try {
-            //Patch node-red exe
-            const NodeRedPath = path.join(diretorioExecucao, "Node-RED", iPayload.name);
+            const adminAuth = await readAdminAuth(iPayload);
 
-            //static http
-            var StaticPatch = path.resolve(diretorioExecucao, iPayload.settings.StaticFolder || "static");
-
-            var settings_file = await Settings_file.getFile();
-
-            var adminAuth = null;
-            //CheckPassword
-            if (iPayload.adminAuth == true) {
-                const users = Array.isArray(iPayload?.settings?.adminAuth?.users) ? iPayload.settings.adminAuth.users : [];
-                if (hasDuplicateUsernames(users)) {
-                    return { "status": false, "message": "Duplicate usernames are not allowed." };
+            await Settings_file.update(settings => {
+                const index = settings.projects.findIndex(p => p.id === iPayload.id);
+                if (index === -1) {
+                    throw new Error("Project not found.");
                 }
 
-                adminAuth = await Password_settings.enable_password_writing(iPayload.settings.adminAuth.users);
-            }
-
-            var newProject = {
-                "name": iPayload.name,
-                "id": iPayload.id,
-                "description": iPayload.description ?? "",
-                "version": iPayload.version ?? "0.0.1",
-                "uiPort": parseInt(iPayload.uiPort),
-                "autoStart": iPayload.autoStart,
-                "autoRestart": iPayload.autoRestart ?? true,
-                "UrlAdmin": iPayload.UrlAdmin,
-                "UrlDashboard": iPayload.UrlDashboard,
-                "adminAuth": iPayload.adminAuth,
-                "settings": {
-                    "flowFile": iPayload.settings.flowFile,
-                    "httpAdminRoot": iPayload.settings.httpAdminRoot,
-                    "httpNodeRoot": iPayload.settings.httpNodeRoot,
-                    "uiPort": parseInt(iPayload.uiPort),
-                    "ui": {
-                        "path": "/"
-                    },
-                    "editorTheme": {
-                        "page": {
-                            "title": iPayload.settings.editorTheme.page.title
-                        },
-                        "projects": {
-                            "enabled": iPayload.settings.editorTheme.projects.enabled
-                        },
-                        "tours": false
-                    },
-                    "userDir": NodeRedPath,
-                    "StaticPatch": StaticPatch,
-                    "functionGlobalContext": iPayload.settings.functionGlobalContext,
-                    "adminAuth": adminAuth,
-                    "StaticFolder": iPayload.settings.StaticFolder,
-                    "https": {
-                        "enabled": iPayload.settings.https.enabled,
-                        "key": iPayload.settings.https.key,
-                        "cert": iPayload.settings.https.cert
-                    },
-                    "telemetry": {
-                        "enabled": false,
-                        "updateNotification": false
-                    }
-                }
-            }
-
-
-            //checkid
-            //check id delete
-            var index = 0
-            var index_update = null
-            settings_file.projects.forEach(element => {
-
-                if (element.id == iPayload.id) {
-
-                    index_update = index
-                }
-
-                index++
+                settings.projects[index] = applyForm(settings.projects[index], iPayload, adminAuth);
             });
 
-            settings_file.projects[index_update] = newProject
-
-            await Settings_file.WriteFile(settings_file);
             Logger.info(`${iPayload.name} update`)
-
-            BrowserWindow.getAllWindows().forEach(win => {
-                win.webContents.send("ctl_serverConfig_uploadProject_msg", { texto: 'refresh' });
-            });
+            refreshWindows();
             return { "status": true }
 
-        } catch {
-            Logger.info(`${iPayload.name} erro update`)
-            return { "status": false, "message": "Failed to update project." }
+        } catch (error) {
+            Logger.error(`Could not update project: ${error}`)
+            return { "status": false, "message": error.message }
         }
-
     }
 
     async delete(iPayload) {

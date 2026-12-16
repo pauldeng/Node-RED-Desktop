@@ -18,6 +18,7 @@ const StaticPatch = path.join(diretorioExecucao, 'Node-RED', 'static');
 
 class Settings_file {
   #cachedSettings = null;
+  #queue = Promise.resolve();
 
   async initCheckFile() {
     // check file exist
@@ -47,6 +48,20 @@ class Settings_file {
     });
 
     await this.WriteFile(settings_file);
+  }
+
+  // Change settings.json: changes run one at a time on a fresh copy, and a failed save throws.
+  // Do not call update() from inside fn: it would wait for itself.
+  update(fn) {
+    const run = this.#queue.then(async () => {
+      const settings = await this.getFile();
+      if (!Array.isArray(settings?.projects)) throw new Error('settings.json could not be read.');
+      const result = await fn(settings);
+      if (!await this.WriteFile(settings)) throw new Error('Could not save settings.json.');
+      return result;
+    });
+    this.#queue = run.catch(() => {});
+    return run;
   }
 
   async WriteFile(iPayload) {

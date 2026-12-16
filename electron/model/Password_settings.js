@@ -19,7 +19,8 @@ class Password_settings {
             for (const user of normalizedUsers) {
                 const username = String(user?.username ?? "").trim();
                 const passwordInput = String(user?.password ?? "");
-                const permissions = user?.permissions === "read" ? "read" : "*";
+                // Keep Node-RED's finer permissions, such as ["flows.read"], set by hand.
+                const permissions = user?.permissions ?? "*";
 
                 // Preserve already hashed passwords on update.
                 const isAlreadyHashed = /^\$2[aby]\$\d+\$/.test(passwordInput);
