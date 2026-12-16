@@ -21,13 +21,12 @@ class ProjectShortcut {
 
   /**
    * Builds the CLI argument string for Node-RED-Desktop based on shortcut options.
-   * @param {{ projectName: string, mode?: string, start?: boolean, fullscreen?: boolean }} options
+   * @param {{ projectId: string, mode?: string, start?: boolean, fullscreen?: boolean }} options
    * @returns {string}
    */
-  buildCliArgs({ projectName, mode = 'dashboard', start = false, fullscreen = false }) {
-    const safeProject = String(projectName).replace(/"/g, '\\"');
+  buildCliArgs({ projectId, mode = 'dashboard', start = false, fullscreen = false }) {
     const normalizedMode = VALID_MODES.has(mode) ? mode : 'dashboard';
-    const parts = [`--project "${safeProject}"`];
+    const parts = [`--project "${projectId}"`];
 
     if (normalizedMode === 'stop') {
       parts.push('--stop');
@@ -53,6 +52,7 @@ class ProjectShortcut {
   /**
    * Creates a Windows .lnk shortcut on the current user's desktop.
    * @param {{
+   *   projectId: string,
    *   projectName: string,
    *   shortcutName?: string,
    *   mode?: 'dashboard' | 'editor' | 'start' | 'stop',
@@ -71,6 +71,9 @@ class ProjectShortcut {
     if (!projectName) {
       return { status: false, message: 'Project name is required.' };
     }
+    if (!payload.projectId) {
+      return { status: false, message: 'Project ID is required.' };
+    }
 
     const rawShortcutName = payload.shortcutName || projectName;
     const safeShortcutName = this.sanitizeShortcutName(rawShortcutName);
@@ -80,7 +83,7 @@ class ProjectShortcut {
 
     try {
       const cliArgs = this.buildCliArgs({
-        projectName,
+        projectId: payload.projectId,
         mode: payload.mode,
         start: Boolean(payload.start),
         fullscreen: Boolean(payload.fullscreen)
