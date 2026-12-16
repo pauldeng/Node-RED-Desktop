@@ -24,6 +24,9 @@ const log = (app, name) => {
   return fs.existsSync(folder) ? fs.readdirSync(folder).map(file => fs.readFileSync(path.join(folder, file), 'utf8')).join('') : '';
 };
 
+// The last worker state that the app gives to its window.
+const status = async (app, name) => (await app.read(`window.api.get('/ctl_project_getStatus')`)).find(worker => worker.name === name);
+
 test('a stop, a quit and an app crash save the context and free the port', async t => {
   const app = await App.create(t);
   const port = await freePort();
@@ -78,4 +81,65 @@ test('a worker that does not respond is ended after 10 seconds', async t => {
   await app.quit();
   assert.ok(Date.now() - start > 9000);
   assert.equal(await isOpen(port), false);
+});
+
+test('fast stops and starts of a project do not lose its worker', async t => {
+  const app = await App.create(t);
+  const port = await freePort();
+  app.writeSettings(settings(project('Demo', port)));
+  writeFlow(app, 'Demo', `node.warn('context is set'); node.on('close', done => { setTimeout(done, 3000); });`);
+  await app.start();
+  await app.openManager();
+  await app.click('tbody .v-checkbox input');
+  const running = async () => (await status(app, 'Demo'))?.state === 'running';
+
+  await app.moveTo(await app.find('.v-btn', 'start'));
+  app.xdotool('click', '--repeat', 2, '--delay', 20, 1);
+  await until('Demo runs', running);
+  await until('the flow runs', () => log(app, 'Demo').includes('context is set'));
+  const { pid } = await status(app, 'Demo');
+
+  await app.click('.v-btn', 'stop');
+  assert.equal((await status(app, 'Demo')).state, 'stopping');
+  await app.click('.v-btn', 'start'); // the last click wins
+  await until('a new worker runs', async () => { const now = await status(app, 'Demo'); return now?.state === 'running' && now.pid !== pid; });
+
+  await app.click('.v-btn', 'stop');
+  await until('Demo stops', async () => !await status(app, 'Demo'));
+  await sleep(1000);
+  assert.equal(await isOpen(port), false);
+});
+
+test('a used port gives an error, and the next try uses the new port', async t => {
+  const app = await App.create(t);
+  const [used, free] = [await freePort(), await freePort()];
+  const other = net.createServer().listen(used);
+  t.after(() => other.close());
+  app.writeSettings(settings(project('Demo', used, { autoStart: true })));
+  await app.start();
+  await app.openManager();
+  const failed = await until('Demo fails', async () => { const now = await status(app, 'Demo'); return now?.state === 'failed' && now; });
+  assert.equal(failed.lastError, `Port ${used} is already in use.`);
+  assert.equal(failed.pid, null);
+
+  await app.click('.name-chip', 'Demo');
+  await app.type('.v-dialog input[type=number]', String(free));
+  await app.click('.v-dialog .v-btn', 'update');
+  const now = await until('Demo runs', async () => { const now = await status(app, 'Demo'); return now?.state === 'running' && now; }, 40);
+  assert.equal(now.lastError, null);
+  assert.ok(await isOpen(free));
+});
+
+test('a project that fails stays in the list, and the delay grows if it fails again', async t => {
+  const app = await App.create(t);
+  const names = ['Once', 'Again'];
+  app.writeSettings(settings(...await Promise.all(names.map(async name => project(name, await freePort(), { autoStart: true, autoRestart: name === 'Again' })))));
+  for (const name of names) writeFlow(app, name, `process.nextTick(() => { throw new Error('The pump is gone'); });`, 1);
+  await app.start();
+  await app.openManager();
+  await until('the second retry', () => app.log.includes('Again: restarting in 4000ms (attempt 2/5)'), 30);
+  const once = await status(app, 'Once');
+  assert.equal(once.state, 'failed');
+  assert.equal(once.lastError, 'The pump is gone');
+  assert.ok(!app.log.includes('Once: restarting'));
 });

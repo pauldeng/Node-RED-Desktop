@@ -36,6 +36,40 @@ function sanitizePackageName(name) {
 // It runs on Node-RED in a process originating from the childprocess.
 (async () => {
   const jsonParam = JSON.parse(process.argv[2]);
+  let server, started, metricsTimer;
+  let stopping = false;
+
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(1), 10_000);
+    clearInterval(metricsTimer);
+    server.close(); // Do not wait: an open editor keeps its connection.
+    try {
+      await started;
+      await RED.stop();
+    } catch (err) {
+      console.error('Error during stop:', err);
+    }
+    process.exit(0);
+  }
+
+  // Tells the app why Node-RED cannot continue. The app then ends this process.
+  function fail(message) {
+    if (stopping) return; // Continue to save the context.
+    process.send({ cmd: 'failed', message }, () => {});
+    setTimeout(() => process.exit(1), 1000);
+  }
+
+  process.on('message', (msg) => { if (msg?.cmd === 'stop') stop(); });
+  process.on('disconnect', stop); // The app quit or crashed.
+  // If the app crashed, nobody reads the output. A failed write must not end the stop procedure.
+  process.stdout.on('error', () => {});
+  process.stderr.on('error', () => {});
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught exception:', err);
+    fail(err?.message || String(err));
+  });
 
   process.title = jsonParam.name;
 
@@ -84,7 +118,7 @@ function sanitizePackageName(name) {
 
   // Create an Express app and a server
   const app = express();
-  let server = http.createServer(app);
+  server = http.createServer(app);
 
   if (jsonParam.settings.settings.https?.enabled === true) {
     const https_settings = {
@@ -113,58 +147,19 @@ function sanitizePackageName(name) {
   // No uiHost (a project from an old version): all network interfaces.
   server.listen(settings_read.uiPort, settings_read.uiHost);
 
-  // Check Port in use
-  server.once('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error('Port in use close');
-      process.exit();
-    }
+  const listening = new Promise(resolve => server.once('listening', resolve));
+  server.on('error', (err) => {
+    console.error(err);
+    fail(err.code === 'EADDRINUSE' ? `Port ${settings_read.uiPort} is already in use.` : err.message);
   });
 
-  let stopping = false;
-  let metricsTimer;
-
-  async function stop() {
-    if (stopping) return;
-    stopping = true;
-    setTimeout(() => process.exit(1), 10_000);
-    clearInterval(metricsTimer);
-    server.close(); // Do not wait: an open editor keeps its connection.
-    try {
-      await started;
-      await RED.stop();
-    } catch (err) {
-      console.error('Error during stop:', err);
-    }
-    process.exit(0);
-  }
-
-  process.on('message', (msg) => { if (msg?.cmd === 'stop') stop(); });
-  process.on('disconnect', stop); // The app quit or crashed.
-  // If the app crashed, nobody reads the output. A failed write must not end the stop procedure.
-  process.stdout.on('error', () => {});
-  process.stderr.on('error', () => {});
-
   // Start the runtime
-  const started = RED.start();
+  started = RED.start();
   if (!process.connected) stop(); // The app ended while this file loaded.
-  started.then(() => {
+  Promise.all([started, listening]).then(() => {
     if (stopping) return;
 
-    const payload = {
-      name: jsonParam.name,
-      cmd: 'started',
-      url: jsonParam.settings.UrlAdmin,
-      pid: process.pid,
-      id: jsonParam.id,
-    };
-
-    if (typeof process.send === 'function') {
-      process.send(JSON.stringify(payload), () => {});
-    } else {
-      // fallback log if not running as child process
-      // console.log('Child payload:', payload);
-    }
+    process.send({ cmd: 'started' }, () => {});
 
     // Periodic stats for the parent process to display
     let prevCpu = process.cpuUsage();
@@ -188,19 +183,14 @@ function sanitizePackageName(name) {
       prevRu = ru;
 
       const metrics = {
-        name: jsonParam.name,
         cmd: 'metrics',
-        pid: process.pid,
-        id: jsonParam.id,
         rssBytes: memory.rss,
         cpuPercent,
         diskReadBytesPerSec: elapsedUs > 0 ? (readDelta / (elapsedUs / 1e6)) : 0,
         diskWriteBytesPerSec: elapsedUs > 0 ? (writeDelta / (elapsedUs / 1e6)) : 0,
       };
 
-      if (typeof process.send === 'function') {
-        process.send(JSON.stringify(metrics), () => {});
-      }
+      process.send(metrics, () => {});
     }, 1000);
   });
 })();
