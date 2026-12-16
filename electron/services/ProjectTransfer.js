@@ -54,7 +54,7 @@ export function ownFolder(name, others) {
 
 export const isWebUrl = url => /^https?:\/\//i.test(url);
 
-const isIn = (folder, item) => {
+export const isIn = (folder, item) => {
   const relative = path.relative(folder, item);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
@@ -69,10 +69,15 @@ async function realPath(item) {
   }
 }
 
+// The folder contains the Node-RED folder of this app, or is in it.
+export async function sharesAppData(folder) {
+  const target = await realPath(path.resolve(root(), folder)), data = await realPath(path.join(root(), 'Node-RED'));
+  return isIn(target, data) || isIn(data, target);
+}
+
 // Node-RED gives static files to all users before the login.
 export async function checkStaticFolder(folder) {
-  const target = await realPath(path.resolve(root(), folder || 'static')), data = await realPath(path.join(root(), 'Node-RED'));
-  if (isIn(target, data) || isIn(data, target)) throw new Error(`All users can read the static folder without a login. It must not contain the Node-RED folder or be in it: ${folder}`);
+  if (await sharesAppData(folder || 'static')) throw new Error(`All users can read the static folder without a login. It must not contain the Node-RED folder or be in it: ${folder}`);
 }
 
 async function resolveDirectory(source, ancestors) {
@@ -83,6 +88,9 @@ async function resolveDirectory(source, ancestors) {
   next.add(key);
   return next;
 }
+
+// An export does not follow the link to a Git folder, as it does not follow a circular link.
+const gitFolderOf = async project => project.gitFolder ? await resolveDirectory(project.gitFolder, new Set()) : new Set();
 
 async function copyDirectory(source, destination, signal, onFile, ancestors = new Set(), skippedLinks = []) {
   ensureActive(signal);
@@ -206,10 +214,10 @@ class ProjectTransfer {
       validateSettings(data);
       let total = 0, copied = 0;
       const skippedLinks = [];
-      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal);
+      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal, await gitFolderOf(p));
       for (const p of selected) {
         if (!/^[a-zA-Z0-9_-]+$/.test(p.id)) throw new Error('Invalid project ID.');
-        await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), new Set(), skippedLinks);
+        await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), await gitFolderOf(p), skippedLinks);
       }
       ensureActive(signal);
       report(30, 'Compressing archive');
@@ -244,7 +252,7 @@ class ProjectTransfer {
   }
 
   async apply(file, selection, token, archiveHash, signal, report = () => {}) {
-    let temp; const moved = []; let committed = false; let rollbackFailed = false;
+    let temp; const moved = []; let committed = false; let keepTemp = false;
     try {
       temp = await fs.mkdtemp(path.join(root(), 'Node-RED', '.nrd-import-'));
       report(0, 'Checking archive');
@@ -291,13 +299,14 @@ class ProjectTransfer {
         ensureActive(signal);
       });
       committed = true;
+      for (const { backup } of moved) if (backup && !(await Settings.deleteFolder(backup)).status) keepTemp = true;
       report(100, 'Import complete');
       return { status: true };
     } catch (error) {
       Logger.error(error);
-      if (!committed) for (const item of moved.reverse()) { try { if (item.backup) await fs.rename(item.backup, item.from); else await fs.rm(item.from, { recursive: true, force: true }); } catch (rollbackError) { rollbackFailed = true; Logger.error(rollbackError); return { status: false, message: `Rollback failed. Recovery files: ${temp}. ${rollbackError.message}` }; } }
+      if (!committed) for (const item of moved.reverse()) { try { if (item.backup) await fs.rename(item.backup, item.from); else await fs.rm(item.from, { recursive: true, force: true }); } catch (rollbackError) { keepTemp = true; Logger.error(rollbackError); return { status: false, message: `Rollback failed. Recovery files: ${temp}. ${rollbackError.message}` }; } }
       return { status: false, message: error.message };
-    } finally { if (temp && !rollbackFailed) await fs.rm(temp, { recursive: true, force: true }); }
+    } finally { if (temp && !keepTemp) await fs.rm(temp, { recursive: true, force: true }); }
   }
 }
 export default new ProjectTransfer();

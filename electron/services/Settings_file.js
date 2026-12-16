@@ -33,7 +33,7 @@ async function retryLocked(fn) {
 }
 
 // A power failure leaves the old file or the new file, never a part of one.
-async function replaceFile(file, content) {
+export async function replaceFile(file, content) {
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temp, content, { flag: 'wx', flush: true });
@@ -164,6 +164,9 @@ class Settings_file {
 
   async deleteFolder(ipatch) {
     try {
+      // Remove the links to Git folders first: the delete must never go into a folder of the user.
+      const links = (await fs.readdir(path.join(ipatch, 'projects'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isSymbolicLink());
+      for (const link of links) await fs.unlink(path.join(ipatch, 'projects', link.name));
       await fs.rm(ipatch, { recursive: true, force: true });
       return { status: true };
     } catch (err) {

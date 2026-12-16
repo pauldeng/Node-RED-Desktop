@@ -7,7 +7,7 @@ import { App, freePort, project, settings, until } from './app.js';
 test('a project saved in the form keeps its other settings, and Node-RED uses them', async t => {
   const app = await App.create(t);
   const port = await freePort();
-  const demo = project('Demo', port, { gitFolder: '/somewhere' });
+  const demo = project('Demo', port, { ownKey: 'kept' });
   demo.settings.editorTheme.theme = 'my-theme';
   app.writeSettings(settings(demo));
   await app.start();
@@ -21,7 +21,7 @@ test('a project saved in the form keeps its other settings, and Node-RED uses th
 
   const saved = app.readSettings().projects[0];
   assert.equal(saved.description, 'changed with the keyboard');
-  assert.equal(saved.gitFolder, '/somewhere');
+  assert.equal(saved.ownKey, 'kept');
   assert.equal(saved.settings.editorTheme.theme, 'my-theme');
   assert.deepEqual(saved.settings.contextStorage, demo.settings.contextStorage);
 

@@ -7,6 +7,7 @@ import { app } from "electron";
 
 import ElectronWindow from "../electron/ElectronWindow.js";
 import Logger from "../Logger.js";
+import { prepareGit } from "../GitFolder.js";
 import { fileURLToPath } from 'url';
 
 
@@ -78,6 +79,7 @@ class ChildProcessManagerRED {
   async #startWorkerNoderRED(iProject, iID, iName) {
     try {
       Logger.info(`start fork Node-RED: ${iName} - ${iID}`);
+      await prepareGit(iProject);
 
       const parametros = {
         name: iName,

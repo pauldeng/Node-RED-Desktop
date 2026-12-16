@@ -8,7 +8,6 @@ import path from 'node:path';
 import { App, freePort, project, settings, sleep, until } from './app.js';
 
 const messageGone = app => until('the message closes', async () => !await app.read(`document.querySelector('.v-snackbar__content')`));
-const nameField = '.v-dialog form > .v-text-field:first-child input';
 
 test('a new project cannot get a dangerous name', async t => {
   const app = await App.create(t);
@@ -19,7 +18,7 @@ test('a new project cannot get a dangerous name', async t => {
   await app.click('.v-btn', 'new project');
   const refused = { '..': 'not permitted', 'settings.json.bak': 'not permitted', 'com1.txt': 'not permitted', 'a/b': 'not permitted', 'main': 'already exists' };
   for (const [name, reason] of Object.entries(refused)) {
-    await app.type(nameField, name);
+    await app.type(await app.field('Name'), name);
     await app.click('.v-dialog .v-btn', 'save');
     assert.match(await app.message(), new RegExp(reason), name);
     await app.screenshot(`name-${reason.replace(' ', '-')}`);
@@ -27,7 +26,7 @@ test('a new project cannot get a dangerous name', async t => {
   }
   assert.deepEqual(app.readSettings().projects.map(p => p.name), ['Main']);
 
-  await app.type(nameField, 'Second');
+  await app.type(await app.field('Name'), 'Second');
   await app.click('.v-dialog .v-btn', 'save');
   assert.equal(await app.message(), 'Project saved successfully');
 });

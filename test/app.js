@@ -64,9 +64,9 @@ export class App {
 
     app.xvfb = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1100x800x24'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
     app.display = `:${(await new Promise(resolve => app.xvfb.stdio[3].once('data', resolve))).toString().trim()}`;
-    app.bus = spawn('dbus-daemon', ['--session', '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    app.bus = spawn('dbus-daemon', [`--config-file=${import.meta.dirname}/bus.conf`, '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
     const address = (await new Promise(resolve => app.bus.stdout.once('data', resolve))).toString().trim();
-    app.env = { ...process.env, DISPLAY: app.display, DBUS_SESSION_BUS_ADDRESS: address, XDG_CURRENT_DESKTOP: 'KDE', CHROME_DEVEL_SANDBOX: path.join(electron, 'chrome-sandbox') };
+    app.env = { ...process.env, DISPLAY: app.display, DBUS_SESSION_BUS_ADDRESS: address, XDG_CURRENT_DESKTOP: 'KDE', GSETTINGS_BACKEND: 'memory', CHROME_DEVEL_SANDBOX: path.join(electron, 'chrome-sandbox') };
     delete app.env.WAYLAND_DISPLAY;
     app.tray = spawn('python3', [path.join(import.meta.dirname, 'tray.py')], { env: app.env, stdio: ['pipe', 'pipe', 'inherit'] });
     app.icons = 0;

@@ -102,6 +102,10 @@
       <v-card-text>
         Are you sure you want to delete the project
         <strong>{{ selectedToDelete?.name }}</strong>?
+        <p v-if="selectedToDelete?.gitFolder" class="mt-3">Your Git folder stays: {{ selectedToDelete.gitFolder }}</p>
+        <p v-else-if="selectedToDelete?.settings.editorTheme?.projects?.enabled" class="mt-3">
+          This also deletes the Git clones that you made in the editor, with the work that you did not push.
+        </p>
       </v-card-text>
       <v-card-actions class="justify-end">
         <v-btn color="grey" @click="deleteDialog = false">

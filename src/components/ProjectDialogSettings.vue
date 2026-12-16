@@ -1,6 +1,37 @@
 <template>
   <section class="dialog-content">
     <v-form class="mt-4" lazy-validation>
+      <template v-if="submitType === 'new'">
+        <v-btn size="small" color="grey" class="mb-4" prepend-icon="mdi-git" :disabled="!hasGit" @click="selectGitFolder">
+          Open Git folder
+        </v-btn>
+        <span v-if="!hasGit" class="ml-3">Git is not installed.</span>
+      </template>
+
+      <v-text-field v-if="local.gitFolder" label="Git folder" :model-value="local.gitFolder" readonly
+        hint="The project uses the files in this folder. If you delete the project, this folder stays." persistent-hint class="mb-4" />
+
+      <template v-if="submitType === 'new' && local.gitFolder">
+        <v-select label="Flow file in the Git folder" :model-value="local.git.flowFile" :items="local.git.flowFiles"
+          @update:model-value="file => inspectGit(local.gitFolder, file)" />
+
+        <template v-if="local.git.flowFile">
+          <v-text-field label="Credentials key" v-model="local.git.key" spellcheck="false" persistent-hint class="mb-4"
+            :hint="local.git.encrypted
+              ? `${local.git.credentialsFile} is encrypted. Enter its original key.`
+              : local.git.key && 'Node-RED encrypts new passwords with this key. Make a copy of it: you need it to use the Git folder on a different PC.'" />
+          <v-alert v-if="!local.git.encrypted && !local.git.key" type="warning" variant="tonal" class="mb-4">
+            Without a key, Node-RED saves passwords as plain text in your Git folder. You can then push them.
+          </v-alert>
+          <v-alert v-if="local.git.plainText" type="warning" variant="tonal" class="mb-4">
+            {{ local.git.credentialsFile }} contains passwords as plain text. Node-RED encrypts them when you change a password and deploy. The Git history keeps the old text.
+          </v-alert>
+          <v-alert v-if="local.git.addNames" type="info" variant="tonal" class="mb-4">
+            Node-RED needs the names {{ local.git.flowFile }} and {{ local.git.credentialsFile }} in package.json. If you save, the app adds them to package.json in your Git folder and keeps its other data. Commit this change.
+          </v-alert>
+        </template>
+      </template>
+
       <v-text-field label="Name" v-model="local.name" :readonly="submitType === 'update'" :error-messages="errors.name" />
 
       <v-textarea
@@ -20,7 +51,9 @@
           <v-checkbox v-model="local.autoStart" label="Auto start" />
           <v-checkbox v-model="local.autoRestart" label="Auto restart" />
           <v-checkbox v-model="local.settings.https.enabled" label="Enabled HTTPS" />
-          <v-checkbox v-model="local.settings.editorTheme.projects.enabled" label="Enable Git (Node-RED Projects)" />
+          <v-checkbox v-model="local.settings.editorTheme.projects.enabled" label="Enable Git (Node-RED Projects)"
+            :disabled="Boolean(local.gitFolder) || (!hasGit && !local.settings.editorTheme.projects.enabled)"
+            :messages="hasGit ? [] : 'Git is not installed.'" />
           <v-checkbox v-model="local.adminAuth" label="Enabled security" />
           <v-switch
             v-model="networkAccess"
@@ -119,7 +152,7 @@
 
       <v-text-field label="http Node Root" v-model="local.settings.httpNodeRoot" :error-messages="errors.httpNodeRoot" />
 
-      <v-text-field label="Flow file name" v-model="local.settings.flowFile" :error-messages="errors.flowFile" />
+      <v-text-field v-if="!local.gitFolder" label="Flow file name" v-model="local.settings.flowFile" :error-messages="errors.flowFile" />
 
       <v-text-field
         label="Folder static files"
@@ -166,7 +199,25 @@
 </template>
 
 <script setup>
-import { computed, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { notify } from "@/utils/notify.js";
+
+const hasGit = ref(true);
+onMounted(async () => { hasGit.value = await window.api.get("/git"); });
+
+async function selectGitFolder() {
+  const { folderPath } = await window.api.post("/ctl_project_select_folder", { title: "Select the Git folder" });
+  if (folderPath) await inspectGit(folderPath);
+}
+
+async function inspectGit(folder, flowFile) {
+  const result = await window.api.post("/git/inspect", { folder, flowFile });
+  if (!result.status) return notify.error(result.message);
+  const { local } = props;
+  if (local.gitFolder !== folder) local.name = local.settings.editorTheme.page.title = result.name;
+  local.gitFolder = folder;
+  local.git = { ...result, key: result.encrypted ? "" : result.newKey };
+}
 
 async function selectStaticFolder() {
   try {

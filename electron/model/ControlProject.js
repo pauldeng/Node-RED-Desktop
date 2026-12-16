@@ -6,6 +6,7 @@ import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
 import { allowedName, checkStaticFolder, equalName, ownFolder } from '../services/ProjectTransfer.js';
+import { openGitFolder } from '../services/GitFolder.js';
 import { randomUUID } from 'crypto';
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 import Logger from "../services/Logger.js";
@@ -72,7 +73,7 @@ function applyForm(project, form, adminAuth) {
                 "file": { module: 'localfilesystem' }
             },
             ...old,
-            "flowFile": next.flowFile,
+            "flowFile": project.gitFolder ? old.flowFile : next.flowFile,
             "httpAdminRoot": next.httpAdminRoot,
             "httpNodeRoot": next.httpNodeRoot,
             "uiPort": uiPort,
@@ -82,7 +83,7 @@ function applyForm(project, form, adminAuth) {
                 ...old.editorTheme,
                 "theme": next.editorTheme.theme?.trim() || undefined, // an empty field removes it
                 "page": { ...old.editorTheme?.page, "title": next.editorTheme.page.title },
-                "projects": { ...old.editorTheme?.projects, "enabled": next.editorTheme.projects.enabled }
+                "projects": { ...old.editorTheme?.projects, "enabled": project.gitFolder ? true : next.editorTheme.projects.enabled }
             },
             "userDir": path.join(diretorioExecucao, "Node-RED", project.name),
             "StaticPatch": path.resolve(diretorioExecucao, next.StaticFolder || "static"),
@@ -143,6 +144,11 @@ class ControlProject {
 
                 const project = applyForm({ "name": iPayload.name, id, "settings": { "uiHost": "127.0.0.1", "fileWorkingDirectory": folder } }, iPayload, adminAuth);
                 await checkPort(project.uiPort, settings.projects);
+                if (iPayload.gitFolder) { // last, because it can change package.json
+                    Object.assign(project.settings, await openGitFolder(iPayload, settings.projects));
+                    project.settings.editorTheme.projects.enabled = true;
+                    project.gitFolder = iPayload.gitFolder;
+                }
                 settings.projects.push(project);
             });
 
