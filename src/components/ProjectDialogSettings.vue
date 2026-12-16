@@ -22,8 +22,19 @@
           <v-checkbox v-model="local.settings.https.enabled" label="Enabled HTTPS" />
           <v-checkbox v-model="local.settings.editorTheme.projects.enabled" label="Enabled project (required git)" />
           <v-checkbox v-model="local.adminAuth" label="Enabled security" />
+          <v-switch
+            v-model="networkAccess"
+            label="Allow network access"
+            color="primary"
+            hint="Start the project again after a change."
+            persistent-hint
+          />
         </v-col>
       </v-row>
+
+      <v-alert v-if="networkAccess && !local.adminAuth" type="warning" variant="tonal" class="mt-2 mb-4">
+        Other devices on your network can open this editor without a login. They can change the flows and run commands on this PC. Select "Enabled security", or set "Allow network access" to off.
+      </v-alert>
 
       <template v-if="local.adminAuth">
         <v-card class="mb-3" variant="outlined">
@@ -257,6 +268,12 @@ const props = defineProps({
     type: String,
     required: true
   }
+});
+
+// A saved project without uiHost comes from an old version, and the network can connect to it.
+const networkAccess = computed({
+  get: () => !/^(127\.|localhost$|::1$)/.test(props.local.settings.uiHost ?? (props.submitType === "new" ? "127.0.0.1" : "")),
+  set: (on) => (props.local.settings.uiHost = on ? "0.0.0.0" : "127.0.0.1")
 });
 
 const hasEmptyUserError = computed(() =>

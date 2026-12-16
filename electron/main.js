@@ -55,9 +55,9 @@ async function start() {
 
 }
 
-// Automatically trust certificates for local and project connections (e.g. editor/dashboard iframe with self-signed HTTPS)
+// Permit the self-signed certificate of a project in the editor and dashboard windows.
 app.on("certificate-error", (event, webContents, url, error, certificate, callback) => {
-  if (Settings_file.isProjectUrl(url)) {
+  if (Settings_file.trustsCertificate(url, certificate)) {
     event.preventDefault();
     callback(true);
     return;

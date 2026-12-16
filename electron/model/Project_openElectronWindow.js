@@ -1,6 +1,13 @@
 import ElectronWindow from "../services/electron/ElectronWindow.js";
 import Settings_file from "../services/Settings_file.js";
+import { isWebUrl } from "../services/ProjectTransfer.js";
+import Logger from "../services/Logger.js";
 import { shell } from "electron";
+
+function webUrl(url) {
+    if (!isWebUrl(url)) throw new Error(`Only http and https addresses are permitted: ${url}`);
+    return url;
+}
 
 class Project_openElectronWindow {
     async setActionOpen(iAction, iID, iFullscreen = false) {
@@ -10,20 +17,20 @@ class Project_openElectronWindow {
 
             switch (iAction) {
                 case "open_editor":
-                    ElectronWindow.BrowserWindowURL(project.UrlAdmin, iFullscreen);
+                    ElectronWindow.BrowserWindowURL(webUrl(project.UrlAdmin), iFullscreen);
                     break;
 
                 case "open_editor_web":
                     // abre no navegador padrão
-                    shell.openExternal(project.UrlAdmin);
+                    shell.openExternal(webUrl(project.UrlAdmin));
                     break;
 
                 case "open_dashboard":
-                    ElectronWindow.BrowserWindowURL(project.UrlDashboard, iFullscreen);
+                    ElectronWindow.BrowserWindowURL(webUrl(project.UrlDashboard), iFullscreen);
                     break;
 
                 case "open_dashboard_web":
-                    shell.openExternal(project.UrlDashboard);
+                    shell.openExternal(webUrl(project.UrlDashboard));
                     break;
 
                 case "open_folder":
@@ -33,8 +40,8 @@ class Project_openElectronWindow {
                 default:
                     break;
             }
-        } catch {
-            // trate erro se necessário
+        } catch (error) {
+            Logger.error(error);
         }
     }
 }
