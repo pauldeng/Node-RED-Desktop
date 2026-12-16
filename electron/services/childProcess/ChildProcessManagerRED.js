@@ -1,6 +1,6 @@
 // ChildProcessManagerRED.js
 import Settings_file from "../Settings_file.js";
-import fs from 'fs';
+import fs from 'fs/promises';
 import path from 'path';
 import { fork } from 'child_process';
 import { app } from "electron";
@@ -12,6 +12,36 @@ const MAX_RETRIES = 5;
 const BASE_DELAY_MS = 2000;
 const GOOD_OPERATION_MS = 60_000;
 const STOP_LIMIT_MS = 10_000;
+const LOG_DAYS = 14;
+
+// The log file for today (0), or for a number of days before today.
+function logName(daysAgo = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  const pad = (n) => n.toString().padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_log_nodered.txt`;
+}
+
+// Writes the output of a worker to one file for each day. It reads all output, also if a write
+// fails, because a worker stops when nobody reads its output.
+async function writeLog(stream, folder) {
+  let today, failed;
+  for await (const chunk of stream) {
+    try {
+      if (today !== logName()) {
+        today = logName();
+        const oldest = logName(LOG_DAYS - 1);
+        const old = (await fs.readdir(folder)).filter(name => /^\d{8}_log_nodered\.txt$/.test(name) && name < oldest);
+        await Promise.all(old.map(name => fs.rm(path.join(folder, name), { force: true })));
+      }
+      await fs.appendFile(path.join(folder, today), chunk);
+      failed = false;
+    } catch (error) {
+      if (!failed) Logger.error(`Could not write the log in ${folder}:`, error);
+      failed = true;
+    }
+  }
+}
 
 class ChildProcessManagerRED {
 
@@ -79,22 +109,22 @@ class ChildProcessManagerRED {
       worker.state = 'stopped';
       return { started: { status: false, message: 'Project not found.' } };
     }
+    if (!byUser && project.autoRestart === false) return; // The user changed it during the delay.
     worker.name = project.name;
 
     Logger.info(`start fork Node-RED: ${project.name} - ${project.id}`);
-    const now = new Date();
-    const pad = (n) => n.toString().padStart(2, '0');
     const logs = path.join(project.settings.userDir, 'logs');
     await Settings_file.Createfolder(logs);
 
     const parametros = { name: project.name, execPath: app.getPath('exe'), settings: project, id: project.id };
     const child = fork(path.join(import.meta.dirname, 'NodeRedServerChildProcess.js'), [JSON.stringify(parametros)], {
-      stdio: ['pipe', 'pipe', 'pipe', 'ipc']
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+      env: { ...process.env, NODE_USE_SYSTEM_CA: '1' } // Nodes also trust the CAs of the operating system.
     });
 
-    const logFile = fs.createWriteStream(path.join(logs, `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_log_nodered.txt`), { flags: 'a' });
-    child.stdout.pipe(logFile);
-    child.stderr.pipe(logFile);
+    for (const stream of [child.stdout, child.stderr]) {
+      writeLog(stream, logs).catch(error => Logger.error(`${project.name}: could not read the output:`, error));
+    }
 
     const started = Promise.withResolvers();
     const ended = Promise.withResolvers();

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { App, freePort, project, settings, sleep, until } from './app.js';
@@ -11,7 +13,7 @@ function writeFlow(app, name, code, delay = 0.1) {
   fs.writeFileSync(path.join(app.data, name, 'flows.json'), JSON.stringify([
     { id: 'tab1', type: 'tab', label: 'Flow' },
     { id: 'inject1', type: 'inject', z: 'tab1', props: [], once: true, onceDelay: delay, repeat: '', x: 100, y: 100, wires: [['function1']] },
-    { id: 'function1', type: 'function', z: 'tab1', func: code, outputs: 1, libs: [{ var: 'process', module: 'process' }], x: 300, y: 100, wires: [[]] }
+    { id: 'function1', type: 'function', z: 'tab1', func: code, outputs: 1, libs: [{ var: 'process', module: 'process' }, { var: 'https', module: 'https' }], x: 300, y: 100, wires: [[]] }
   ]));
 }
 
@@ -142,4 +144,61 @@ test('a project that fails stays in the list, and the delay grows if it fails ag
   assert.equal(once.state, 'failed');
   assert.equal(once.lastError, 'The pump is gone');
   assert.ok(!app.log.includes('Once: restarting'));
+
+  // The user stops the retries during the delay.
+  await until('the third retry waits', () => app.log.includes('Again: restarting in 8000ms'));
+  const starts = () => app.log.split('start fork Node-RED: Again').length;
+  const before = starts();
+  await app.click('.name-chip', 'Again');
+  await app.click('.v-dialog input[aria-label="Auto restart"]');
+  await app.click('.v-dialog .v-btn', 'update');
+  await until('the save', () => app.readSettings().projects.find(item => item.name === 'Again').autoRestart === false);
+  await sleep(9000);
+  assert.equal(starts(), before);
+});
+
+const logName = daysAgo => {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}_log_nodered.txt`;
+};
+
+test('logs older than 14 days are removed, and a log that the app cannot write does not stop it', async t => {
+  const app = await App.create(t);
+  const port = await freePort();
+  app.writeSettings(settings(project('Demo', port, { autoStart: true })));
+  const logs = path.join(app.data, 'Demo/logs');
+  fs.mkdirSync(logs, { recursive: true });
+  for (const name of [logName(40), logName(14), logName(13), logName(1), 'notes.txt']) fs.writeFileSync(path.join(logs, name), 'text');
+  await app.start();
+  await until('today has a log', () => fs.existsSync(path.join(logs, logName(0))));
+  assert.deepEqual(fs.readdirSync(logs).sort(), [logName(13), logName(1), logName(0), 'notes.txt']);
+  await app.quit();
+
+  fs.rmSync(path.join(logs, logName(0)));
+  fs.mkdirSync(path.join(logs, logName(0))); // a write fails, as on a full disk
+  // More output than a pipe can hold: the worker stops here if nobody reads it.
+  writeFlow(app, 'Demo', `for (let i = 0; i < 20; i++) process.stdout.write('x'.repeat(100000)); global.set('done', true, 'file');`);
+  await app.start();
+  await until('Node-RED runs', () => isOpen(port));
+  await until('the error is in the app log', () => /Could not write the log .*EISDIR/s.test(app.log)); // R9: also the second argument
+  await sleep(2000);
+  await app.openManager();
+  assert.equal((await status(app, 'Demo')).state, 'running');
+  await app.quit();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(app.data, 'Demo/context/global/global.json'), 'utf8')).done, true);
+});
+
+test('a flow trusts a CA of the operating system', async t => {
+  const app = await App.create(t);
+  const [key, cert] = ['key', 'cert'].map(name => path.join(app.dir, `${name}.pem`));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (_, response) => response.end('private CA is trusted')).listen(0, 'localhost');
+  t.after(() => server.close());
+  await until('the server listens', () => server.listening);
+  app.env.SSL_CERT_FILE = cert; // on Linux, the list of CAs of the operating system
+  app.writeSettings(settings(project('Demo', await freePort(), { autoStart: true })));
+  writeFlow(app, 'Demo', `https.get('https://localhost:${server.address().port}', r => r.on('data', d => node.warn(String(d)))).on('error', e => node.warn(e.message));`);
+  await app.start();
+  await until('the request succeeds', () => log(app, 'Demo').includes('private CA is trusted'));
 });
