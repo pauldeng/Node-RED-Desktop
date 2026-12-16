@@ -83,7 +83,7 @@ test('flows continue when all windows are closed, also after a cancelled Quit', 
   await app.click('.name-chip', 'Demo');
   await app.click('.v-tab', 'editor');
   await app.attachFrame(ADMIN);
-  await app.find('.red-ui-palette-node[data-palette-type="inject"]');
+  await addNode(app);
   await app.attach('index.html');
 
   app.tray.stdin.write('Quit\n');
@@ -91,6 +91,12 @@ test('flows continue when all windows are closed, also after a cancelled Quit', 
   await app.focus();
   await app.key('Return'); // "Keep open"
   await app.focus();
+  await app.attachFrame(ADMIN);
+  assert.equal(await nodes(app), 1);
+  await app.attach('index.html');
+  await sleep(1500); // a quit that continues would stop the project
+  assert.equal(await app.read(`document.querySelector('.state').textContent`), 'running');
+  assert.ok((await fetch(`http://127.0.0.1:${uiPort}/red/admin/`)).ok);
   await app.click('.v-dialog .v-toolbar .v-btn');
   await app.click('.v-btn', 'close editor');
   await until('the dialog closes', () => app.read(`!document.querySelector('iframe')`));

@@ -11,11 +11,13 @@
     </div>
 
     <div class="table-actions sticky-actions">
-      <v-btn size="small" class="action-btn" color="green" prepend-icon="mdi-play" @click="startSelected()">
+      <v-btn size="small" class="action-btn" color="green" prepend-icon="mdi-play"
+        :disabled="!selectedProjects.length" @click="controlSelected('start')">
         start
       </v-btn>
 
-      <v-btn size="small" class="action-btn" color="red" prepend-icon="mdi-stop" @click="stopSelected()">
+      <v-btn size="small" class="action-btn" color="red" prepend-icon="mdi-stop"
+        :disabled="!selectedProjects.length" @click="controlSelected('stop')">
         stop
       </v-btn>
 
@@ -25,25 +27,17 @@
 
     <div class="table-wrapper">
       <v-data-table
+        v-model="selected"
+        show-select
         :items="projects"
         :headers="headers"
         :search="search"
         :row-props="getRowProps"
         class="elevation-1 fixed-table"
-        item-key="id"
+        item-value="id"
         :items-per-page="-1"
         hide-default-footer
       >
-
-        <!-- ✅ HEADER DO CHECKBOX -->
-        <template #header.select>
-          <v-checkbox :model-value="allSelected" :indeterminate="isIndeterminate" @update:model-value="toggleAll"
-            density="compact" hide-details class="ma-0 pa-0" />
-        </template>
-
-        <template #item.select="{ item }">
-          <v-checkbox v-model="selected" :value="item.id" density="compact" hide-details class="ma-0 pa-0" />
-        </template>
 
         <template #item.name="{ item }">
           <v-chip
@@ -67,10 +61,14 @@
               title="Telemetry enabled">mdi-chart-line</v-icon>
             {{ item.name }}
           </v-chip>
+          <div class="state text-caption" :class="`text-${item.projectsStatus.color}`">{{ item.projectsStatus.text }}</div>
         </template>
 
         <template #item.description="{ item }">
           <div class="text-truncate" :title="item.description">{{ item.description }}</div>
+          <div v-if="item.projectsStatus.lastError" class="reason text-caption text-error" :title="item.projectsStatus.lastError">
+            {{ item.projectsStatus.lastError }}
+          </div>
         </template>
 
         <template #item.actions="{ item }">
@@ -79,11 +77,12 @@
               :disabled="item.projectsStatus.text !== 'running'" @click="openProjectAction('open_editor', item)">
               Open editor
             </v-btn>
-            <v-btn v-if="item.projectsStatus.text === 'stopped'" size="small" class="row-toggle" color="green"
-              prepend-icon="mdi-play" @click="startProject(item)">
+            <v-btn v-if="['stopped', 'failed'].includes(item.projectsStatus.text)" size="small" class="row-toggle" color="green"
+              prepend-icon="mdi-play" @click="controlWorker('start', item)">
               Start
             </v-btn>
-            <v-btn v-else size="small" class="row-toggle" color="red" prepend-icon="mdi-stop" @click="stopProject(item)">
+            <v-btn v-else size="small" class="row-toggle" color="red" prepend-icon="mdi-stop"
+              :disabled="item.projectsStatus.text === 'stopping'" @click="controlWorker('stop', item)">
               Stop
             </v-btn>
           </div>
@@ -149,13 +148,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted } from "vue";
 import { notify } from "@/utils/notify.js";
+import { controlWorker, workerStatus } from "@/utils/worker.js";
 import ProjectDialog from "@/components/ProjectDialog.vue";
 import ProjectContextMenu from "@/components/ProjectContextMenu.vue";
 
 const headers = [
-  { title: "", key: "select", sortable: false, width: "48px" },
   { title: "Name", key: "name" },
   { title: "Description", key: "description", width: "100%", cellProps: { class: "description-cell" } },
   { title: "Port", key: "uiPort" },
@@ -164,6 +163,7 @@ const headers = [
 
 var projects = ref([]);
 const selected = ref([]);
+const selectedProjects = computed(() => projects.value.filter(p => selected.value.includes(p.id)));
 const search = ref("");
 // ---------- DRAG & DROP REORDERING ----------
 const isDragging = ref(false);
@@ -359,7 +359,9 @@ async function renderTable() {
       window.api.get("/ctl_project_getStatus"),
     ]);
     for (const project of list) {
-      project.projectsStatus = getStatusData(statuses.find(item => item.name === project.name));
+      // Without CPU and RAM: they change each second, and only the dialog shows them.
+      const { text, color, lastError } = workerStatus(statuses, project.id);
+      project.projectsStatus = { text, color, lastError };
     }
 
     // Only a change makes the table again.
@@ -438,44 +440,8 @@ function openNewProject() {
   dialog.value = true;
 }
 
-// Without CPU and RAM: they change each second, and only the dialog shows them.
-function getStatusData(status) {
-  if (!status) return { text: "stopped", color: "red", pid: null };
-  if (status.pid == null) return { text: "starting", color: "light-green", pid: null };
-  return { text: "running", color: "green", pid: status.pid };
-}
-
-function startSelected() {
-  const selectedProjects = projects.value.filter(p =>
-    selected.value.includes(p.id)
-  )
-
-  selectedProjects.forEach(element => {
-    startProject(element)
-  });
-}
-
-function stopSelected() {
-  const selectedProjects = projects.value.filter(p =>
-    selected.value.includes(p.id)
-  )
-
-  selectedProjects.forEach(element => {
-    stopProject(element)
-  });
-}
-
-function startProject(item) {
-
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_startWoker", data);
-}
-
-function stopProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_stopWoker", data);
+function controlSelected(action) {
+  for (const project of selectedProjects.value) controlWorker(action, project);
 }
 
 async function deleteProject(item) {
@@ -505,13 +471,9 @@ function handleContextMenuAction({ action, project }) {
   if (!project) return;
   switch (action) {
     case "start":
-      startProject(project);
-      break;
     case "stop":
-      stopProject(project);
-      break;
     case "restart":
-      restartProject(project);
+      controlWorker(action, project);
       break;
     case "open_editor":
       openProjectAction("open_editor", project);
@@ -528,13 +490,6 @@ function handleContextMenuAction({ action, project }) {
   }
 }
 
-function restartProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  if (idx === -1) return;
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_restartWoker", data);
-}
-
 function openProjectAction(action, item) {
   const payload = {
     action,
@@ -542,15 +497,6 @@ function openProjectAction(action, item) {
     fullscreen: false,
   };
   window.api.post("/ctl_project_windows_openEditor", payload);
-}
-
-//checkbox
-function toggleAll(value) {
-  if (value) {
-    selected.value = projects.value.map(p => p.id)
-  } else {
-    selected.value = []
-  }
 }
 
 </script>
@@ -573,6 +519,18 @@ function toggleAll(value) {
 /* The column takes the remaining width, and its text does not make it wider. */
 :deep(.description-cell) {
   max-width: 0;
+}
+
+.state {
+  text-transform: capitalize;
+}
+
+.reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .row-actions {

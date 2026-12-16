@@ -37,7 +37,7 @@ test('a stop, a quit and an app crash save the context and free the port', async
 
   const clickStop = async () => {
     await app.openManager();
-    await app.click('tbody .v-checkbox input');
+    await app.click('tbody .v-checkbox-btn input');
     await app.click('.v-btn', 'stop');
   };
   const ways = { clickStop, quit: () => app.quit(),
@@ -92,7 +92,7 @@ test('fast stops and starts of a project do not lose its worker', async t => {
   writeFlow(app, 'Demo', `node.warn('context is set'); node.on('close', done => { setTimeout(done, 3000); });`);
   await app.start();
   await app.openManager();
-  await app.click('tbody .v-checkbox input');
+  await app.click('tbody .v-checkbox-btn input');
   const running = async () => (await status(app, 'Demo'))?.state === 'running';
 
   await app.moveTo(await app.find('.v-btn', 'start'));

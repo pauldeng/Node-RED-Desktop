@@ -25,7 +25,7 @@ test('a project saved in the form keeps its other settings, and Node-RED uses th
   assert.equal(saved.settings.editorTheme.theme, 'my-theme');
   assert.deepEqual(saved.settings.contextStorage, demo.settings.contextStorage);
 
-  await app.click('tbody .v-checkbox input');
+  await app.click('tbody .v-checkbox-btn input');
   await app.click('.v-btn', 'start');
   const stores = await until('Node-RED starts', async () => (await (await fetch(`http://127.0.0.1:${port}/red/admin/settings`)).json()).context?.stores?.sort().join());
   assert.equal(stores, 'file,memoryOnly');

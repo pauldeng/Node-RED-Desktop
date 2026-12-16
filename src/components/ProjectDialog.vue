@@ -63,7 +63,7 @@
 
           <ProjectDialogInfo
             v-else-if="activePanel === 'info'"
-            :projects-status="local.projectsStatus || getStatusData(local.name, null)"
+            :projects-status="local.projectsStatus || workerStatus([])"
             :submit-label="submitLabel"
             @open-action="onButtonOpenEditor"
             @confirm-delete="emit('delete')"
@@ -131,6 +131,7 @@
 <script setup>
 import { reactive, watch, ref, toRaw, onUnmounted, computed } from "vue";
 import { notify } from "@/utils/notify.js";
+import { controlWorker, workerStatus } from "@/utils/worker.js";
 import ProjectDialogSettings from "@/components/ProjectDialogSettings.vue";
 import ProjectDialogInfo from "@/components/ProjectDialogInfo.vue";
 import ProjectDialogLog from "@/components/ProjectDialogLog.vue";
@@ -509,20 +510,8 @@ async function validate() {
 }
 
 function onButtonOpenEditor(action, fullscreen = false) {
-  if (action === "start_project") {
-    window.api.post("/ctl_project_startWoker", { id: local.id, name: local.name });
-    return;
-  }
-
-  if (action === "stop_project") {
-    window.api.post("/ctl_project_stopWoker", { id: local.id, name: local.name });
-    return;
-  }
-
-  if (action === "restart_project") {
-    window.api.post("/ctl_project_restartWoker", { id: local.id, name: local.name });
-    return;
-  }
+  const worker = action.match(/^(start|stop|restart)_project$/);
+  if (worker) return controlWorker(worker[1], local);
 
   const payload = {
     action,
@@ -573,53 +562,16 @@ function onClose() {
   visible.value = false;
 }
 
-function getStatusData(iName, iPayload) {
-  if (!iPayload) {
-    return {
-      name: iName,
-      text: "stopped",
-      color: "red",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  if (iPayload.pid == null) {
-    return {
-      name: iName,
-      text: "starting",
-      color: "light-green",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  return {
-    name: iName,
-    text: "running",
-    color: "green",
-    pid: iPayload.pid,
-    ramBytes: iPayload.rssBytes ?? null,
-    cpuPercent: iPayload.cpuPercent ?? null,
-    diskReadBytesPerSec: iPayload.diskReadBytesPerSec ?? null,
-    diskWriteBytesPerSec: iPayload.diskWriteBytesPerSec ?? null
-  };
-}
-
 function startStatusPolling() {
   stopStatusPolling();
-  statusTimer = setInterval(async () => {
-    if (!local.name || document.hidden) return;
-    const payloadStatusProjects = await window.api.get("/ctl_project_getStatus");
-    const resultado = payloadStatusProjects.find((item) => item.name === local.name);
-    local.projectsStatus = getStatusData(local.name, resultado);
-  }, 1000);
+  const refresh = async () => {
+    const { id } = local;
+    if (!id || document.hidden) return;
+    const list = await window.api.get("/ctl_project_getStatus");
+    if (id === local.id) local.projectsStatus = workerStatus(list, id);
+  };
+  refresh();
+  statusTimer = setInterval(refresh, 1000);
 }
 
 function stopStatusPolling() {
