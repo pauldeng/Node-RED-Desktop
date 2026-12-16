@@ -199,7 +199,7 @@ window.api.isWindows()            // true on Windows
   - `{ cmd: 'metrics', rssBytes, cpuPercent }` — sent every **1 second**.
   - `{ cmd: 'failed', message }` — Node-RED cannot continue, for example because the port is in use.
 - The manager has one record for each project ID, and changes to one project run one at a time. State: `stopped`, `starting`, `running`, `stopping`, `failed`.
-- **Stop:** the manager sends `{ cmd: 'stop' }`. The worker stops Node-RED, which saves the context, and exits. The manager ends the process after 10 seconds. `nodeCloseTimeout` is 7 seconds, so Node-RED has time to save the context. If the app crashes, the worker sees that the connection closed and stops itself.
+- **Stop:** the manager sends `{ cmd: 'stop' }`. The worker stops Node-RED, which saves the context, and exits. The manager ends the process after 10 seconds. `nodeCloseTimeout` is 7 seconds, so Node-RED has time to save the context. At a sign-out, Windows ends the workers without a stop, so the worker saves a file context each 5 seconds (`flushInterval`). If the app crashes, the worker sees that the connection closed and stops itself.
 - With `autoRestart`, the manager starts a failed worker again, up to 5 times, with a longer delay each time.
 - Each worker gets `NODE_USE_SYSTEM_CA=1`, so it also trusts the CA certificates of the operating system.
 - If `settings.app.startupProjectWindow.enabled` is true, the manager opens a `BrowserWindow` to the configured URL on first startup.

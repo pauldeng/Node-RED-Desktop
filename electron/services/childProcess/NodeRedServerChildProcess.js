@@ -105,6 +105,12 @@ function answersOnThisPc(port) {
   // A node that does not close must not use all of the 10 seconds: Node-RED saves the context after the nodes close.
   settings_read.nodeCloseTimeout ??= 7000;
 
+  // At a sign-out, Windows ends this process before the app knows it, so nothing can save the context then.
+  // Save changes after 5 seconds, not after 30.
+  for (const store of Object.values(settings_read.contextStorage ?? {})) {
+    if (store.module === 'localfilesystem') store.config = { flushInterval: 5, ...store.config };
+  }
+
   // Initialise the runtime with a server and settings
   RED.init(server, settings_read);
 
