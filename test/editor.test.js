@@ -47,7 +47,7 @@ test('the editor keeps its changes on other tabs, and each way to close it gives
   const ways = {
     'close button': () => app.click('.v-dialog .v-toolbar .v-btn'),
     Escape: () => app.key('Escape'),
-    'click outside': async () => { await app.moveTo([206, 400]); app.xdotool('click', 1); },
+    'click outside': async () => { await app.moveTo(await app.read('[screenX + 6, screenY + 300]')); app.xdotool('click', 1); },
     'tray menu': () => app.tray.stdin.write('Settings\n'),
     save: () => app.click('.v-dialog .v-btn', 'update')
   };

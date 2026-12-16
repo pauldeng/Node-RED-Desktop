@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, screen, dialog, app } from 'electron';
+import { BrowserWindow, dialog, app, nativeTheme } from 'electron';
 import path from 'path';
 
 class ElectronWindow {
@@ -31,6 +31,7 @@ class ElectronWindow {
             width: 1280,
             height: 800,
             show: false,
+            backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#FFFFFF', // as the Node-RED editor
             webPreferences: {
                 nodeIntegration: false,
                 contextIsolation: true,
