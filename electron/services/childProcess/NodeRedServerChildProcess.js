@@ -1,6 +1,7 @@
 // node-red-child-esm.js
 import http from 'http';
 import https from 'https';
+import net from 'net';
 import express from 'express';
 import RED from 'node-red';
 import path from 'path';
@@ -14,6 +15,15 @@ function packageName(name) {
     .replace(/^[._-]+/, "")
     .replace(/([._-])\1+/g, "$1")
     .slice(0, 214) || "node-red-project";
+}
+
+// Windows permits a second program on a port if the address is different, for example 127.0.0.1 and all networks.
+// Then "localhost" can open the other program.
+function answersOnThisPc(port) {
+  return Promise.all(['127.0.0.1', '::1'].map(host => new Promise(resolve => {
+    const socket = net.connect(port, host, () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  }))).then(answers => answers.includes(true));
 }
 
 // It runs on Node-RED in a process originating from the childprocess.
@@ -104,13 +114,16 @@ function packageName(name) {
   // Serve the http nodes UI from /api (httpNodeRoot)
   app.use(settings_read.httpNodeRoot, RED.httpNode);
 
-  // No uiHost (a project from an old version): all network interfaces.
-  server.listen(settings_read.uiPort, settings_read.uiHost);
+  const portInUse = `Port ${settings_read.uiPort} is already in use.`;
+  Promise.resolve(process.platform === 'win32' && answersOnThisPc(settings_read.uiPort)).then(used => {
+    if (used) fail(portInUse);
+    else if (!stopping) server.listen(settings_read.uiPort, settings_read.uiHost); // no uiHost (a project from an old version): all network interfaces
+  });
 
   const listening = new Promise(resolve => server.once('listening', resolve));
   server.on('error', (err) => {
     console.error(err);
-    fail(err.code === 'EADDRINUSE' ? `Port ${settings_read.uiPort} is already in use.` : err.message);
+    fail(err.code === 'EADDRINUSE' ? portInUse : err.message);
   });
 
   // Start the runtime
