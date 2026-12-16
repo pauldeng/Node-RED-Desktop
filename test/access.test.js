@@ -5,9 +5,8 @@ import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { App, freePort, project, settings, sleep, until } from './app.js';
+import { App, answers, freePort, project, settings, sleep, until } from './app.js';
 
-const messageGone = app => until('the message closes', async () => !await app.read(`document.querySelector('.v-snackbar__content')`));
 
 test('a new project cannot get a dangerous name', async t => {
   const app = await App.create(t);
@@ -22,7 +21,7 @@ test('a new project cannot get a dangerous name', async t => {
     await app.click('.v-dialog .v-btn', 'save');
     assert.match(await app.message(), new RegExp(reason), name);
     await app.screenshot(`name-${reason.replace(' ', '-')}`);
-    await messageGone(app);
+    await app.messageGone();
   }
   assert.deepEqual(app.readSettings().projects.map(p => p.name), ['Main']);
 
@@ -48,7 +47,7 @@ test('a delete never removes a folder that is not only the folder of this projec
     await app.screenshot(`delete-shared-${count}`);
     assert.equal(app.readSettings().projects.length, count - 1);
     assert.ok(fs.existsSync(path.join(app.data, 'Main/flows.json')));
-    await messageGone(app);
+    await app.messageGone();
     await until('the list shows it', async () => await app.read(`document.querySelectorAll('.name-chip').length`) === count - 1);
   }
 });
@@ -72,7 +71,6 @@ test('an old project with a name that is now refused still saves and starts', as
 });
 
 const lan = Object.values(os.networkInterfaces()).flat().find(item => item.family === 'IPv4' && !item.internal).address;
-const answers = (host, port) => fetch(`http://${host}:${port}/red/admin/settings`).then(response => response.ok, () => false);
 const start = app => app.click('tbody .v-checkbox-btn input').then(() => app.click('.v-btn', 'start'));
 const openEditor = async (app, name) => {
   await app.click('.name-chip', name);
@@ -102,8 +100,8 @@ test('the network can connect to a new project only after the user permits it', 
   await until('the save', () => app.readSettings().projects[0]?.settings.uiHost === '127.0.0.1');
 
   await start(app);
-  await until('Node-RED starts', () => answers('127.0.0.1', port));
-  assert.equal(await answers(lan, port), false);
+  await until('Node-RED starts', () => answers(port));
+  assert.equal(await answers(port, lan), false);
 
   // The saved address uses `localhost`.
   await openEditor(app, 'Project0');
@@ -119,7 +117,7 @@ test('the network can connect to a new project only after the user permits it', 
   await app.click('.name-chip', 'Project0');
   await app.click('.v-tab', 'info');
   await app.click('.v-dialog .v-btn', 'restart');
-  await until('the network can connect', () => answers(lan, port));
+  await until('the network can connect', () => answers(port, lan));
 });
 
 test('a project from an old version keeps its network access and shows the warning', async t => {
@@ -134,7 +132,7 @@ test('a project from an old version keeps its network access and shows the warni
   await app.click('.v-dialog .v-btn', 'update');
   assert.equal(await app.message(), 'Project saved successfully');
   await start(app);
-  await until('the network can connect', () => answers(lan, port));
+  await until('the network can connect', () => answers(port, lan));
 });
 
 test('the app accepts the certificate of a project, and no other bad certificate on the network', async t => {
@@ -187,7 +185,7 @@ test('a static folder cannot show the private data of the app', async t => {
     assert.match(await app.message(), /without a login/, folder);
     await app.screenshot('static-refused');
     assert.equal(app.readSettings().projects[0].settings.StaticFolder, 'static');
-    await messageGone(app);
+    await app.messageGone();
   }
 
   await app.type('input[title="Select static folder"]', 'not-there-yet');

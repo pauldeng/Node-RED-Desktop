@@ -9,6 +9,10 @@ class ProjectShortcut {
       return { status: false, message: 'Desktop shortcuts can only be created on Windows.' };
     }
 
+    if (!/^[^<>:"/\\|?*\x00-\x1f]+$/.test(name)) {
+      return { status: false, message: 'Invalid shortcut name.' };
+    }
+
     const target = app.getPath('exe');
     const file = path.join(app.getPath('desktop'), `${name}.lnk`);
     const options = app.isPackaged

@@ -47,6 +47,9 @@ export const settings = (...projects) => ({
   projects
 });
 
+// True if Node-RED answers.
+export const answers = (port, host = '127.0.0.1') => fetch(`http://${host}:${port}/red/admin/settings`).then(response => response.ok, () => false);
+
 export class App {
   // t: the node:test context. The folder, display and processes are removed after the test.
   static async create(t) {
@@ -265,6 +268,7 @@ x.XSendEvent(d, L(${id}), 0, L(0), c.byref(e)); x.XSync(d, 0)`], { env: this.env
   key(name) { this.xdotool('key', name); return sleep(150); }
 
   message() { return until('a message', () => this.read(`document.querySelector('.v-snackbar__content')?.textContent.trim()`)); }
+  messageGone() { return until('the message closes', async () => !await this.read(`document.querySelector('.v-snackbar__content')`)); }
 
   // The full test display, with native dialogs. The reviewer looks at these files.
   async screenshot(name) {

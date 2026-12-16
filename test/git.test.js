@@ -49,7 +49,6 @@ async function openGitFolder(app, folder) {
   await app.focus();
 }
 
-const messageGone = app => until('the message closes', async () => !await app.read(`document.querySelector('.v-snackbar__content')`));
 const startFirst = async app => {
   await until('the list shows it', async () => await app.read(`document.querySelectorAll('.name-chip').length`) === app.readSettings().projects.length);
   await app.click('.row-actions .v-btn', 'start');
@@ -96,7 +95,7 @@ test('a cloned Git folder opens with its original key, Deploy saves in it, and a
   await app.find(await app.field('Git folder'));
   await app.screenshot('git-2-project');
   await app.click('.v-dialog .v-btn', 'update');
-  await messageGone(app);
+  await app.messageGone();
   assert.equal(app.readSettings().projects[0].settings.flowFile, 'my-flows');
 
   await app.click('.name-chip', 'my-flows', 3);
@@ -123,7 +122,7 @@ test('the app keeps the other data in package.json, and refuses a folder that it
   for (const [wrong, reason] of [[path.join(app.data, 'Main'), /Node-RED folder/], [path.join(folder, 'sub'), /Select the top folder/]]) {
     await openGitFolder(app, wrong);
     assert.match(await app.message(), reason);
-    await messageGone(app);
+    await app.messageGone();
   }
   await openGitFolder(app, folder);
   await app.click('.v-dialog .v-select:has(input)');
@@ -142,7 +141,7 @@ test('the app keeps the other data in package.json, and refuses a folder that it
   assert.deepEqual(JSON.parse(text), { name: 'mine', scripts: { x: 'y' }, 'node-red': { version: '>=4', settings: { flowFile: 'b.json', credentialsFile: 'b_cred.json' } } });
   assert.match(text, /^\{\n\t"name"[^]*\}\n$/);
 
-  await messageGone(app);
+  await app.messageGone();
   await app.click('.v-btn', 'new project');
   fs.symlinkSync(folder, `${folder}-link`); // a different path to the same clone
   await openGitFolder(app, `${folder}-link`);

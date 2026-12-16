@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { App, freePort, project, settings, sleep, until } from './app.js';
-
-const answers = async port => (await fetch(`http://127.0.0.1:${port}/red/admin/settings`).catch(() => null))?.ok === true;
+import { App, answers, freePort, project, settings, sleep, until } from './app.js';
 
 test('a shortcut finds a project by ID or name, and an unknown project starts and stops nothing', async t => {
   const app = await App.create(t);
