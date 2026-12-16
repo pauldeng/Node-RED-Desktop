@@ -36,7 +36,20 @@ const binary = () => path.join(app.isPackaged ? root() : app.getAppPath(), 'bin'
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const groupValue = (s, key) => key === 'redundancy' ? s.redundancy : s.app?.[key];
 const safeName = name => typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' && !/[\\/:*?"<>|\x00-\x1f]/.test(name) && !/[. ]$/.test(name);
-const equalName = (a, b) => a.toLowerCase() === b.toLowerCase();
+export const equalName = (a, b) => a.toLowerCase() === b.toLowerCase();
+// Names that the app uses in Node-RED/, and Windows device names.
+const reservedName = /^(settings\.json.*|logs|\.profile.*|\.nrd-import-.*|(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?)$/i;
+export const allowedName = name => safeName(name) && !reservedName.test(name);
+
+// The folder of a project that the app can delete or replace. `others`: the projects that stay.
+export function ownFolder(name, others) {
+  const nodeDir = path.join(root(), 'Node-RED');
+  // Windows ignores upper case, and dots and spaces at the end of a name.
+  const key = item => path.join(nodeDir, item).toLowerCase().replace(/[. ]+(?=[\\/]|$)/g, '') + path.sep;
+  if (!allowedName(name)) throw new Error(`The app cannot change the folder of a project with this name: ${name}`);
+  if (others.some(other => key(other.name).startsWith(key(name)))) throw new Error(`A different project also uses the folder: ${name}`);
+  return path.join(nodeDir, name);
+}
 
 async function resolveDirectory(source, ancestors) {
   const resolved = await fs.realpath(source);
@@ -106,6 +119,7 @@ async function extract(archive, dir, signal, report = () => {}) {
   const data = JSON.parse(await fs.readFile(path.join(dir, 'settings.json'), 'utf8'));
   validateSettings(data);
   for (const project of data.projects) {
+    if (!allowedName(project.name)) throw new Error(`This project name is not permitted: ${project.name}`);
     const folder = path.join(dir, 'projects', project.id);
     if (!/^[a-zA-Z0-9_-]+$/.test(project.id)) throw new Error('Invalid project ID.');
     const stat = await fs.lstat(folder);
@@ -217,28 +231,26 @@ class ProjectTransfer {
         if (new Set(matches.map(p => p.id)).size !== matches.length) throw new Error('Multiple imported projects conflict with the same current project.');
         const running = await Workers.getStatus();
         if (matches.some(p => running.some(w => w.id === p.id))) throw new Error('Stop the projects being replaced before importing.');
-        const nodeDir = path.join(root(), 'Node-RED');
+        const others = current.projects.filter(p => !matches.includes(p));
         for (const p of selected) {
-          const target = path.join(nodeDir, p.name);
+          const target = ownFolder(p.name, others);
           const allowed = current.projects.find(q => equalName(q.name, p.name));
           try { await fs.lstat(target); if (!allowed) throw new Error(`Folder already exists without a matching project: ${p.name}`); } catch (e) { if (e.code !== 'ENOENT') throw e; }
         }
         for (const old of matches) {
           ensureActive(signal);
-          if (!safeName(old.name)) throw new Error('Unsafe existing project name.');
-          const from = path.join(nodeDir, old.name), backup = path.join(temp, `backup-${randomUUID()}`);
+          const from = ownFolder(old.name, others), backup = path.join(temp, `backup-${randomUUID()}`);
           try { await fs.rename(from, backup); moved.push({ from, backup }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
         }
         for (const p of selected) {
           ensureActive(signal);
-          const target = path.join(nodeDir, p.name);
+          const target = ownFolder(p.name, others);
           await fs.rename(path.join(temp, 'extracted', 'projects', p.id), target);
           moved.push({ from: target });
           p.settings.userDir = target;
           p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
         }
-        current.projects = current.projects.filter(p => !matches.includes(p));
-        current.projects.push(...selected);
+        current.projects = [...others, ...selected];
         for (const key of chosenGroups) { if (key === 'redundancy') current.redundancy = incoming.redundancy; else current.app[key] = incoming.app[key]; }
         ensureActive(signal);
         report(90, 'Saving settings');

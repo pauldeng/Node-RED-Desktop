@@ -4,6 +4,7 @@ import { app, BrowserWindow } from 'electron';
 import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
+import { allowedName, equalName, ownFolder } from '../services/ProjectTransfer.js';
 import { randomUUID } from 'crypto';
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 import Logger from "../services/Logger.js";
@@ -115,9 +116,13 @@ class ControlProject {
             const id = randomUUID();
 
             await Settings_file.update(settings => {
-                if (settings.projects.some(p => p.name === iPayload.name)) {
+                if (!allowedName(iPayload.name)) {
+                    throw new Error("This project name is not permitted. Use a different name.");
+                }
+                if (settings.projects.some(p => equalName(p.name, iPayload.name))) {
                     throw new Error("Project name already exists.");
                 }
+                ownFolder(iPayload.name, settings.projects);
 
                 settings.projects.push(applyForm({ "name": iPayload.name, id }, iPayload, adminAuth));
             });
@@ -163,18 +168,25 @@ class ControlProject {
         try {
             await ChildProcessManagerRED.stopWorker(iPayload.id, iPayload.name)
 
-            const userDir = await Settings_file.update(settings => {
+            const { name, others } = await Settings_file.update(settings => {
                 const index = settings.projects.findIndex(p => p.id === iPayload.id);
                 if (index === -1) {
                     throw new Error("Project not found.");
                 }
 
-                return settings.projects.splice(index, 1)[0].settings.userDir;
+                const [{ name }] = settings.projects.splice(index, 1);
+                return { name, others: settings.projects };
             });
 
             // Only after a good save: a failed save must not cost the user their flows.
-            const { status } = await Settings_file.deleteFolder(userDir);
             refreshWindows();
+            let userDir;
+            try {
+                userDir = ownFolder(name, others);
+            } catch (error) {
+                throw new Error(`The project is not in the list now, but its folder is still there. ${error.message}`);
+            }
+            const { status } = await Settings_file.deleteFolder(userDir);
             if (!status) {
                 throw new Error(`The project is not in the list now, but its folder could not be deleted: ${userDir}`);
             }
