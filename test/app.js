@@ -119,7 +119,7 @@ export class App {
   async openManager() {
     this.tray.stdin.write('click\n');
     await this.attach('index.html');
-    await this.find('.v-data-table');
+    await this.find('.v-data-table th');
   }
 
   // The open pages and frames.

@@ -615,7 +615,7 @@ function getStatusData(iName, iPayload) {
 function startStatusPolling() {
   stopStatusPolling();
   statusTimer = setInterval(async () => {
-    if (!local.name) return;
+    if (!local.name || document.hidden) return;
     const payloadStatusProjects = await window.api.get("/ctl_project_getStatus");
     const resultado = payloadStatusProjects.find((item) => item.name === local.name);
     local.projectsStatus = getStatusData(local.name, resultado);
@@ -678,7 +678,7 @@ async function restoreLogScrollPosition() {
 function startLogPolling() {
   stopLogPolling();
   logTimer = setInterval(() => {
-    fetchProjectLogs();
+    if (!document.hidden) fetchProjectLogs();
   }, 1500);
 }
 

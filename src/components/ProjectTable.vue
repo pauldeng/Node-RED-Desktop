@@ -307,18 +307,19 @@ async function moveProject(fromIndex, toIndex) {
   } catch (err) {
     console.error("Error calling reorder API:", err);
   }
+  lastTable = ""; // show the saved order, also if the save failed
 }
 
 let renderTimer = null;
 
-onMounted(async () => {
+onMounted(() => {
   renderTable();
-  renderTimer = setInterval(() => {
-    renderTable();
-  }, 1000);
+  renderTimer = setInterval(renderTable, 1000);
+  document.addEventListener("visibilitychange", renderTable);
 });
 
 onUnmounted(() => {
+  document.removeEventListener("visibilitychange", renderTable);
   if (renderTimer) {
     clearInterval(renderTimer);
     renderTimer = null;
@@ -346,21 +347,29 @@ function confirmDeleteYes() {
 }
 // ------------------------------------------------
 
+let refreshing = false;
+let lastTable = "";
+
 async function renderTable() {
-  if (isDragging.value) return;
+  if (refreshing || isDragging.value || document.hidden) return;
+  refreshing = true;
+  try {
+    const [{ projects: list }, statuses] = await Promise.all([
+      window.api.get("/checkSettings"),
+      window.api.get("/ctl_project_getStatus"),
+    ]);
+    for (const project of list) {
+      project.projectsStatus = getStatusData(statuses.find(item => item.name === project.name));
+    }
 
-  const payload = await window.api.get("/checkSettings");
-  let payloadStatusProjects = await window.api.get("/ctl_project_getStatus");
-
-  for (let index = 0; index < payload.projects.length; index++) {
-    let data = payload.projects[index];
-    const resultado = payloadStatusProjects.find(item => item.name === data.name);
-    payload.projects[index]["projectsStatus"] = getStatusData(data.name, resultado);
+    // Only a change makes the table again.
+    const table = JSON.stringify(list);
+    if (table === lastTable) return;
+    lastTable = table;
+    projects.value = list;
+  } finally {
+    refreshing = false;
   }
-
-
-
-  projects.value = payload.projects;
 }
 
 const dialog = ref(false);
@@ -429,43 +438,11 @@ function openNewProject() {
   dialog.value = true;
 }
 
-function getStatusData(iName, iPayload) {
-  if (!iPayload) {
-    return {
-      name: iName,
-      text: "stopped",
-      color: "red",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  if (iPayload.pid == null) {
-    return {
-      name: iName,
-      text: "starting",
-      color: "light-green",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  return {
-    name: iName,
-    text: "running",
-    color: "green",
-    pid: iPayload.pid,
-    ramBytes: iPayload.rssBytes ?? null,
-    cpuPercent: iPayload.cpuPercent ?? null,
-    diskReadBytesPerSec: iPayload.diskReadBytesPerSec ?? null,
-    diskWriteBytesPerSec: iPayload.diskWriteBytesPerSec ?? null
-  };
+// Without CPU and RAM: they change each second, and only the dialog shows them.
+function getStatusData(status) {
+  if (!status) return { text: "stopped", color: "red", pid: null };
+  if (status.pid == null) return { text: "starting", color: "light-green", pid: null };
+  return { text: "running", color: "green", pid: status.pid };
 }
 
 function startSelected() {

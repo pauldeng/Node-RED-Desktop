@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { App, freePort, project, settings, sleep, until } from './app.js';
@@ -69,4 +70,41 @@ test('the delete message names the folder, and Info is readable in the light the
   await app.click('.v-dialog .v-btn', 'delete');
   await until('the project is gone', () => app.readSettings().projects.length === 0 && !fs.existsSync(folder));
   await until('the dialog closes', () => app.read(`!document.querySelector('.v-dialog .v-tab')`));
+});
+
+test('the table does no work when nothing changed, and none when the window is hidden', async t => {
+  const app = await App.create(t);
+  const ports = await Promise.all(Array.from({ length: 60 }, freePort));
+  const value = settings(...ports.map((port, i) => project(`P${i}`, port, { autoStart: i === 0 })));
+  app.writeSettings(value);
+  await app.start();
+  await app.openManager();
+  await until('P0 runs', () => app.read(`document.querySelector('tbody tr').textContent.includes('Stop')`));
+  const first = () => app.read(`document.querySelector('tbody tr .text-truncate').textContent`);
+  const change = text => { value.projects[0].description = text; app.writeSettings(value); };
+  // A desktop does this when the user minimizes a window.
+  const minimize = on => {
+    const id = app.xdotool('search', '--name', '.').split('\n').at(-1);
+    const state = on ? ['-set', '_NET_WM_STATE', '_NET_WM_STATE_HIDDEN'] : ['-remove', '_NET_WM_STATE'];
+    execFileSync('xprop', ['-id', id, '-f', '_NET_WM_STATE', '32a', ...state], { env: app.env });
+    return until('the page knows it', async () => await app.read('document.hidden') === on);
+  };
+
+  await app.page.send('Performance.enable');
+  const work = async () => (await app.page.send('Performance.getMetrics')).result.metrics.find(m => m.name === 'TaskDuration').value * 1000;
+  await sleep(2000);
+  const before = await work();
+  await sleep(5000);
+  const used = await work() - before;
+  t.diagnostic(`work in 5 s: ${used.toFixed(1)} ms`);
+  assert.ok(used < 80, `${used} ms`);
+
+  change('shown');
+  await until('a change is shown', async () => await first() === 'shown', 3);
+  await minimize(true);
+  change('not shown');
+  await sleep(2500);
+  assert.equal(await first(), 'shown');
+  await minimize(false);
+  await until('the change is shown', async () => await first() === 'not shown', 3);
 });
