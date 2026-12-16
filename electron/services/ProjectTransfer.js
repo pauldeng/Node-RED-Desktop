@@ -101,8 +101,10 @@ async function copyDirectory(source, destination, signal, onFile, ancestors = ne
   }
 }
 
-async function countFiles(directory, signal, ancestors = new Set()) {
+// outside: gets the links that copy files from outside the project.
+async function countFiles(directory, signal, ancestors = new Set(), outside = [], home = null) {
   ensureActive(signal);
+  home ??= await fs.realpath(directory);
   const next = await resolveDirectory(directory, ancestors);
   if (!next) return 0;
   let count = 0;
@@ -111,9 +113,12 @@ async function countFiles(directory, signal, ancestors = new Set()) {
     if (entry.name === privateKeys) continue;
     const source = path.join(directory, entry.name);
     const type = entry.isSymbolicLink() ? await fs.stat(source) : entry;
-    if (type.isDirectory()) count += await countFiles(source, signal, next);
+    const target = entry.isSymbolicLink() ? await fs.realpath(source) : home;
+    const leaves = !isIn(home, target), before = count;
+    if (type.isDirectory()) count += await countFiles(source, signal, next, outside, leaves ? target : home);
     else if (type.isFile()) count++;
     else throw new Error(`Unsupported project file: ${source}`);
+    if (leaves && count > before) outside.push(`${source} → ${target}`);
   }
   return count;
 }
@@ -188,7 +193,7 @@ class ProjectTransfer {
     await Promise.allSettled(operations.map(operation => operation.done));
   }
 
-  async export(file, selection, signal, report = () => {}) {
+  async export(file, selection, signal, report, confirmLinks) {
     let temp;
     let partial;
     try {
@@ -204,8 +209,9 @@ class ProjectTransfer {
       }
       validateSettings(data);
       let total = 0, copied = 0;
-      const skippedLinks = [];
-      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal);
+      const skippedLinks = [], outside = [];
+      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal, new Set(), outside);
+      if (outside.length && !await confirmLinks(outside)) return { status: true, canceled: true };
       for (const p of selected) {
         if (!/^[a-zA-Z0-9_-]+$/.test(p.id)) throw new Error('Invalid project ID.');
         await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), new Set(), skippedLinks);

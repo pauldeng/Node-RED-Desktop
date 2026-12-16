@@ -29,7 +29,19 @@ export function registerTransferRoutes() {
       try { await fs.access(file); return { status: false, message: 'The timestamped backup already exists. Choose another name.' }; }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    return ProjectTransfer.runOperation(signal => ProjectTransfer.export(file, selection, signal, reporter(event, 'export')));
+    return ProjectTransfer.runOperation(signal => ProjectTransfer.export(file, selection, signal, reporter(event, 'export'), async links => {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Node-RED Desktop',
+        message: 'The export will contain files from outside the project',
+        detail: `These links are in the project:\n\n${links.slice(0, 10).join('\n')}${links.length > 10 ? `\nand ${links.length - 10} more` : ''}`,
+        buttons: ['Export', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        signal
+      });
+      return response === 0;
+    }));
     } catch (error) {
       Logger.error(error);
       return { status: false, message: error.message };
