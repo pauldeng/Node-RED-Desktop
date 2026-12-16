@@ -44,14 +44,15 @@ async function start() {
   }
 
   // Before the lock: without its own folder, this copy would use the lock of a different copy and quit without a message.
-  // Linux shows an error box only after Electron is ready.
-  if (folderError && process.platform === 'win32') throw folderError;
+  if (folderError) {
+    if (process.platform === 'linux') await app.whenReady(); // Linux cannot show an error box before this.
+    throw folderError;
+  }
 
   const started = Promise.withResolvers();
   if (!windowMain(started.promise)) return; // A different process of this copy already runs.
 
   await app.whenReady();
-  if (folderError) throw folderError;
   windowRules();
 
   const { default: redudancy } = await import("./services/redundancy/redundacy.js");

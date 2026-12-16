@@ -68,6 +68,15 @@ test('CI: the user can move the app folder', async t => {
 
 test('the app shows a message and exits if it cannot write to its folder', async t => {
   const app = await createPortable(t);
+  // An installed copy runs. It uses the shared profile folder, and not a folder of its own.
+  const installed = await createPortable(t);
+  installed.env.XDG_CONFIG_HOME = app.env.XDG_CONFIG_HOME;
+  fs.writeFileSync(path.join(installed.dir, 'unins000.exe'), '');
+  installed.writeSettings(settings());
+  installed.log = '';
+  installed.main = installed.launch();
+  await until('the installed copy starts', () => installed.log.includes('application started'));
+
   app.writeSettings(settings());
   fs.chmodSync(app.data, 0o555);
   app.log = '';
