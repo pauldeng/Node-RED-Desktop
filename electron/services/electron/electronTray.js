@@ -139,12 +139,19 @@ export default async function () {
             x: isLinux ? undefined : x,
             y: isLinux ? undefined : y,
             frame: true,
+            // Windows: the tab row of the page is the title bar. The page gives its colour.
+            ...(process.platform === "win32" && { titleBarStyle: "hidden", titleBarOverlay: { color: "#212121", symbolColor: "#FFFFFF", height: 36 } }),
             show: false,
             webPreferences: {
                 nodeIntegration: false,
                 contextIsolation: true,
                 preload: path.join(__dirname, "windowMain_Preload.js"),
             },
+        });
+
+        mainWindow.webContents.on("did-change-theme-color", (event, color) => {
+            if (process.platform !== "win32" || !color) return;
+            mainWindow.setTitleBarOverlay({ color, symbolColor: parseInt(color.slice(1, 3), 16) < 128 ? "#FFFFFF" : "#000000" });
         });
 
         mainWindow.on("closed", () => {

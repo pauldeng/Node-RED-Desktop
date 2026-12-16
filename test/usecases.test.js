@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { App, freePort, project, settings, until } from './app.js';
@@ -79,4 +80,34 @@ test('the settings page shows its errors and fills the startup address', async t
   }
   await app.key('Home');
   await app.screenshot('startup-2-filled');
+});
+
+test('the app keeps the PC awake only if the user selects it', async t => {
+  const app = await App.create(t);
+  app.writeSettings(settings());
+  let calls = '';
+  const monitor = spawn('dbus-monitor', ['--address', app.env.DBUS_SESSION_BUS_ADDRESS], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => monitor.kill());
+  monitor.stdout.on('data', data => { calls += data; });
+  // The test bus has no power manager. Chromium looks for one when the app asks to stay awake.
+  const inhibited = () => calls.includes('org.freedesktop.PowerManagement');
+
+  await app.start();
+  await app.openManager();
+  await app.click('.v-tab', 'settings');
+  await app.screenshot('awake-1-off');
+  assert.equal(inhibited(), false);
+
+  await app.click(await app.field('Keep this PC awake while the app runs'));
+  await app.click('.settings-card .v-btn', 'save');
+  await until('the request to stay awake', inhibited);
+  await app.quit();
+
+  calls = '';
+  await app.start();
+  await until('the same request after a new start', inhibited);
+  await app.openManager();
+  await app.click('.v-tab', 'settings');
+  await app.find(await app.field('Keep this PC awake while the app runs'));
+  await app.screenshot('awake-2-on');
 });

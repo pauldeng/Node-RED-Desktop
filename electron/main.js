@@ -7,7 +7,7 @@ import ChildProcessManagerRED from "./services/childProcess/ChildProcessManagerR
 import electronTray from "./services/electron/electronTray.js";
 import windowMain from "./services/electron/windowMain.js";
 import Settings_file, { isPortable } from "./services/Settings_file.js";
-import { keepLoginItem } from "./model/AppSettings.js";
+import { applySystemOptions } from "./model/AppSettings.js";
 import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
 
@@ -67,7 +67,7 @@ async function start() {
     ChildProcessManagerRED.disableStartupWindow();
   }
 
-  await keepLoginItem();
+  await applySystemOptions();
 
   //Verified redundancy and start node-red server
   redudancy();

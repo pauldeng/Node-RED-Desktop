@@ -40,6 +40,8 @@
           <v-text-field type="number" v-model="settingsJson.redundancy.port" hide-details="auto" class="mb-6"
             :error="errors.port.length > 0" :error-messages="errors.port" />
 
+          <v-checkbox v-model="settingsJson.app.keepAwake" label="Keep this PC awake while the app runs" persistent-hint
+            hint="The screen can still turn off. If you close the lid or select Sleep, the PC can still sleep." />
           <v-checkbox v-if="isWindows && isPortable" v-model="settingsJson.app.openAtLogin" label="Start when I sign in to Windows" />
 
           <div class="field-label">Theme</div>
@@ -127,6 +129,7 @@ const settingsJson = reactive({
     version: null,
     theme: "dark",
     openAtLogin: false,
+    keepAwake: false,
     startupProjectWindow: {
       enabled: null,
       fullscreen: false,

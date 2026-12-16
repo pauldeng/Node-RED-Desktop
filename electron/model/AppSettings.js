@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, powerSaveBlocker } from 'electron';
 import Settings_file, { isPortable } from "../services/Settings_file.js";
 
 // "Start when I sign in": only for the portable copy on Windows.
@@ -6,9 +6,19 @@ function setLoginItem(openAtLogin) {
   if (process.platform === 'win32' && isPortable && app.isPackaged) app.setLoginItemSettings({ openAtLogin });
 }
 
-// At each start: the user can move the app folder, so the path in Windows can be old.
-export async function keepLoginItem() {
-  if ((await Settings_file.getFile()).app.openAtLogin) setLoginItem(true);
+let awake = null;
+function setKeepAwake(keepAwake) {
+  if (keepAwake && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!keepAwake && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
+export async function applySystemOptions() {
+  const { openAtLogin, keepAwake } = (await Settings_file.getFile()).app;
+  if (openAtLogin) setLoginItem(true); // The user can move the app folder, so the path in Windows can be old.
+  setKeepAwake(keepAwake === true);
 }
 
 class RedudancySettings {
@@ -28,10 +38,12 @@ class RedudancySettings {
 
   async set_startupProjectWindow(iPayload) {
     const openAtLogin = iPayload.app.openAtLogin === true;
+    const keepAwake = iPayload.app.keepAwake === true;
     const changed = await Settings_file.update(settings_file => {
       const { app } = settings_file;
       const changed = openAtLogin !== (app.openAtLogin === true);
       app.openAtLogin = openAtLogin;
+      app.keepAwake = keepAwake;
       app.theme = iPayload.app.theme || "dark";
 
       settings_file.app.startupProjectWindow = {
@@ -43,6 +55,7 @@ class RedudancySettings {
       return changed;
     });
     if (changed) setLoginItem(openAtLogin);
+    setKeepAwake(keepAwake);
   }
 
   async set_ServiceSettings(iPayload) {
