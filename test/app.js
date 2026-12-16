@@ -64,9 +64,9 @@ export class App {
 
     app.xvfb = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1100x800x24'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
     app.display = `:${(await new Promise(resolve => app.xvfb.stdio[3].once('data', resolve))).toString().trim()}`;
-    app.bus = spawn('dbus-daemon', ['--session', '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    app.bus = spawn('dbus-daemon', [`--config-file=${import.meta.dirname}/bus.conf`, '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
     const address = (await new Promise(resolve => app.bus.stdout.once('data', resolve))).toString().trim();
-    app.env = { ...process.env, DISPLAY: app.display, DBUS_SESSION_BUS_ADDRESS: address, XDG_CURRENT_DESKTOP: 'KDE', CHROME_DEVEL_SANDBOX: path.join(electron, 'chrome-sandbox') };
+    app.env = { ...process.env, DISPLAY: app.display, DBUS_SESSION_BUS_ADDRESS: address, XDG_CURRENT_DESKTOP: 'KDE', GSETTINGS_BACKEND: 'memory', CHROME_DEVEL_SANDBOX: path.join(electron, 'chrome-sandbox') };
     delete app.env.WAYLAND_DISPLAY;
     app.tray = spawn('python3', [path.join(import.meta.dirname, 'tray.py')], { env: app.env, stdio: ['pipe', 'pipe', 'inherit'] });
     app.icons = 0;
@@ -222,6 +222,16 @@ class Event(c.Structure): _fields_ = [('type', c.c_int), ('serial', L), ('sent',
 e = Event(33, 0, 1, d, ${id}, atom(b'WM_PROTOCOLS'), 32, (L * 5)(atom(b'WM_DELETE_WINDOW')))
 x.XSendEvent(d, L(${id}), 0, L(0), c.byref(e)); x.XSync(d, 0)`], { env: this.env });
     return sleep(500);
+  }
+
+  // Clicks a button of a native message box. The buttons have equal widths at the bottom.
+  async clickDialog(title, index, count) {
+    const id = await until(`dialog ${title}`, () => this.xdotool('search', '--onlyvisible', '--name', `^${title}$`));
+    await sleep(500);
+    const { X, Y, WIDTH, HEIGHT } = Object.fromEntries(this.xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('=')));
+    await this.moveTo([Math.round(+X + WIDTH * (index + 0.5) / count), +Y + +HEIGHT - 24]);
+    this.xdotool('click', 1);
+    await sleep(300);
   }
 
   // Clicks a field, removes its text, and types.

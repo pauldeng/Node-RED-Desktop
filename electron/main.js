@@ -5,6 +5,7 @@ import path from 'path';
 import ChildProcessManagerRED from "./services/childProcess/ChildProcessManagerRED.js";
 import electronTray from "./services/electron/electronTray.js";
 import windowMain from "./services/electron/windowMain.js";
+import windowRules from "./services/electron/windowRules.js";
 import Settings_file from "./services/Settings_file.js";
 import CommandLineService from "./services/commandLine/CommandLineService.js";
 import ProjectTransfer from "./services/ProjectTransfer.js";
@@ -17,6 +18,7 @@ async function start() {
   if (!isPrimary) {
     return;
   }
+  windowRules();
 
   // IMPORTA MÓDULOS DINAMICAMENTE (boa prática no Electron ESM)
   const { default: redudancy } = await import("./services/redundancy/redundacy.js");
