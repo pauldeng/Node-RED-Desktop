@@ -197,6 +197,12 @@ export class App {
     await sleep(150);
   }
 
+  // The selector of the field with this label.
+  async field(label) {
+    const id = await until(`the field ${label}`, () => this.read(`[...document.querySelectorAll('label')].findLast(e => e.htmlFor && e.textContent === ${JSON.stringify(label)})?.htmlFor`));
+    return `[id="${id}"]`;
+  }
+
   key(name) { this.xdotool('key', name); return sleep(150); }
 
   message() { return until('a message', () => this.read(`document.querySelector('.v-snackbar__content')?.textContent.trim()`)); }

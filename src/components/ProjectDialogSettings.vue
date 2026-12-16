@@ -20,7 +20,7 @@
           <v-checkbox v-model="local.autoStart" label="Auto start" />
           <v-checkbox v-model="local.autoRestart" label="Auto restart" />
           <v-checkbox v-model="local.settings.https.enabled" label="Enabled HTTPS" />
-          <v-checkbox v-model="local.settings.editorTheme.projects.enabled" label="Enabled project (required git)" />
+          <v-checkbox v-model="local.settings.editorTheme.projects.enabled" label="Enable Git (Node-RED Projects)" />
           <v-checkbox v-model="local.adminAuth" label="Enabled security" />
           <v-switch
             v-model="networkAccess"
@@ -131,6 +131,14 @@
       />
 
       <v-text-field label="Admin title" v-model="local.settings.editorTheme.page.title" :error-messages="errors.adminTitle" />
+
+      <v-text-field
+        label="Editor theme"
+        v-model="local.settings.editorTheme.theme"
+        hint="Install the theme module in the editor, then enter its ID here. Start the project again after a change."
+        persistent-hint
+        class="mb-4"
+      />
 
       <v-text-field label="Url admin Node-RED" v-model="local.UrlAdmin" :error-messages="errors.UrlAdmin" />
 

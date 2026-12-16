@@ -552,6 +552,7 @@ async function onSave() {
   }
 
   if (payloadAddProject.status === false) {
+    if (payloadAddProject.field) errors[payloadAddProject.field] = [payloadAddProject.message];
     notify.error(payloadAddProject.message || "Failed to save project.");
     return;
   }

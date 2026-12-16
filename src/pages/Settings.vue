@@ -13,11 +13,11 @@
           <!-- SELECT PROJECT -->
           <div class="field-label">Select Project</div>
           <v-select class="mb-4" :items="projects" item-title="name" item-value="id"
-            v-model="settingsJson.app.startupProjectWindow.id" density="comfortable" hide-details
+            v-model="settingsJson.app.startupProjectWindow.id" @update:model-value="fillUrl" density="comfortable" hide-details="auto"
             :error="errors.project.length > 0" :error-messages="errors.project" />
 
           <div class="field-label">initial url</div>
-          <v-text-field v-model="settingsJson.app.startupProjectWindow.url" hide-details class="mb-6"
+          <v-text-field v-model="settingsJson.app.startupProjectWindow.url" hide-details="auto" class="mb-6"
             :error="errors.url.length > 0" :error-messages="errors.url" />
 
           <h3 class="subheading">Redudancy</h3>
@@ -32,12 +32,12 @@
             density="comfortable" hide-details />
 
           <div class="field-label">IP server</div>
-          <v-text-field v-model="settingsJson.redundancy.ip" hide-details class="mb-1" :error="errors.ip.length > 0"
+          <v-text-field v-model="settingsJson.redundancy.ip" hide-details="auto" class="mb-1" :error="errors.ip.length > 0"
             :error-messages="errors.ip" />
           <div class="muted small mb-4">Primary→secondary IP. secondary→primary IP.</div>
 
           <div class="field-label">PORT UDP</div>
-          <v-text-field type="number" v-model="settingsJson.redundancy.port" hide-details class="mb-6"
+          <v-text-field type="number" v-model="settingsJson.redundancy.port" hide-details="auto" class="mb-6"
             :error="errors.port.length > 0" :error-messages="errors.port" />
 
           <div class="field-label">Theme</div>
@@ -48,11 +48,11 @@
             <h3 class="subheading mt-8">Windows service</h3>
 
             <div class="field-label mt-4">Service Name / ID</div>
-            <v-text-field v-model="settingsJson.app.service.name" hide-details class="mb-4"
+            <v-text-field v-model="settingsJson.app.service.name" hide-details="auto" class="mb-4"
               :error="errors.serviceName.length > 0" :error-messages="errors.serviceName" />
 
             <div class="field-label">Description</div>
-            <v-text-field v-model="settingsJson.app.service.description" hide-details class="mb-4"
+            <v-text-field v-model="settingsJson.app.service.description" hide-details="auto" class="mb-4"
               :error="errors.serviceDescription.length > 0" :error-messages="errors.serviceDescription" />
 
             <div class="field-label">Startup Mode</div>
@@ -64,7 +64,7 @@
               v-model="settingsJson.app.service.onFailureAction" density="comfortable" hide-details />
 
             <div class="field-label">On Failure Delay</div>
-            <v-text-field v-model="settingsJson.app.service.onFailureDelay" hide-details class="mb-4"
+            <v-text-field v-model="settingsJson.app.service.onFailureDelay" hide-details="auto" class="mb-4"
               placeholder="e.g. 5 sec" :error="errors.serviceOnFailureDelay.length > 0" :error-messages="errors.serviceOnFailureDelay" />
 
             <div class="field-label">Log Mode</div>
@@ -73,12 +73,12 @@
 
             <div v-if="settingsJson.app.service.logMode === 'roll-by-size'">
               <div class="field-label">Log Size Threshold (KB)</div>
-              <v-text-field type="number" v-model.number="settingsJson.app.service.logSizeThreshold" hide-details class="mb-1"
+              <v-text-field type="number" v-model.number="settingsJson.app.service.logSizeThreshold" hide-details="auto" class="mb-1"
                 placeholder="10240" :error="errors.serviceLogSizeThreshold.length > 0" :error-messages="errors.serviceLogSizeThreshold" />
               <div class="muted small mb-4">Size threshold in KB before rolling (default: 10240 KB = 10 MB).</div>
 
               <div class="field-label">Keep Files</div>
-              <v-text-field type="number" v-model.number="settingsJson.app.service.logKeepFiles" hide-details class="mb-4"
+              <v-text-field type="number" v-model.number="settingsJson.app.service.logKeepFiles" hide-details="auto" class="mb-4"
                 placeholder="5" :error="errors.serviceLogKeepFiles.length > 0" :error-messages="errors.serviceLogKeepFiles" />
             </div>
 
@@ -214,7 +214,11 @@ function rendersettingsJson(iPayload) {
 
 // renderiza projetos no select
 function renderProjects(payload) {
-  projects.value = payload.projects.map(p => ({ name: p.name, id: p.id }));
+  projects.value = payload.projects.map(p => ({ name: p.name, id: p.id, url: p.UrlAdmin }));
+}
+
+function fillUrl(id) {
+  settingsJson.app.startupProjectWindow.url = projects.value.find(p => p.id === id).url;
 }
 
 // -----------------------------
@@ -224,12 +228,12 @@ function validate() {
   Object.values(errors).forEach(arr => arr.length = 0);
   let ok = true;
 
-  if (!settingsJson.app.startupProjectWindow.id) {
+  if (settingsJson.app.startupProjectWindow.enabled && !settingsJson.app.startupProjectWindow.id) {
     errors.project.push("Select a project.");
     ok = false;
   }
 
-  if (!settingsJson.app.startupProjectWindow.url?.trim()) {
+  if (settingsJson.app.startupProjectWindow.enabled && !settingsJson.app.startupProjectWindow.url?.trim()) {
     errors.url.push("The URL cannot be empty.");
     ok = false;
   }
@@ -241,7 +245,7 @@ function validate() {
   }
 
   if (settingsJson.redundancy.enabled && (!settingsJson.redundancy.port || settingsJson.redundancy.port <= 0)) {
-    errors.port.push("Porta inválida.");
+    errors.port.push("Invalid port.");
     ok = false;
   }
 
@@ -274,7 +278,7 @@ function validate() {
   }
 
   if (!ok) {
-    notify.error("Existem erros no settingsJsonulário");
+    notify.error("There are errors in the form. Check the fields.");
   }
 
   return ok;

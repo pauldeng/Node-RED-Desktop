@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { App, freePort, project, settings, until } from './app.js';
+
+const errorText = (app, selector) => until('the error', () => app.read(`document.querySelector(${JSON.stringify(selector)}).closest('.v-input').querySelector('.v-messages')?.textContent`));
+
+test('a new project gets a free port, a theme, and its own folder for relative files', async t => {
+  const app = await App.create(t);
+  const used = await freePort();
+  app.writeSettings(settings(project('Main', used)));
+  await app.start();
+  await app.openManager();
+
+  await app.click('.v-btn', 'new project');
+  await app.type(await app.field('Port'), String(used));
+  await app.type(await app.field('Editor theme'), 'midnight-red');
+  await app.screenshot('new-1-theme');
+  await app.click('.v-dialog .v-btn', 'save');
+  assert.match(await app.message(), /"Main" uses port/);
+  const port = (await errorText(app, await app.field('Port'))).match(/Port (\d+) is free/)[1];
+  await app.find(await app.field('Port'));
+  await app.screenshot('new-2-port-used');
+  assert.equal(app.readSettings().projects.length, 1);
+
+  await app.type(await app.field('Port'), port);
+  await app.click('.v-dialog .v-btn', 'save');
+  const saved = await until('the save', () => app.readSettings().projects[1]);
+  assert.equal(saved.uiPort, Number(port));
+  assert.equal(saved.settings.editorTheme.theme, 'midnight-red');
+
+  // A flow that writes to a relative path, as the user imports it.
+  const folder = path.join(app.data, saved.name);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'flows.json'), JSON.stringify([
+    { id: 'tab', type: 'tab', label: 'Flow' },
+    { id: 'in', z: 'tab', type: 'inject', props: [{ p: 'payload' }], payload: 'hello', payloadType: 'str', once: true, onceDelay: 0.1, wires: [['out']] },
+    { id: 'out', z: 'tab', type: 'file', filename: 'result.txt', filenameType: 'str', appendNewline: false, overwriteFile: 'true', wires: [[]] }
+  ]));
+  await until('the list shows it', async () => await app.read(`document.querySelectorAll('.name-chip').length`) === 2);
+  await app.click('tbody tr:nth-child(2) .v-checkbox input');
+  await app.click('.v-btn', 'start');
+  await until('the flow writes the file', () => fs.readFileSync(path.join(folder, 'result.txt'), 'utf8') === 'hello');
+
+  await app.click('.name-chip', saved.name);
+  await app.type(await app.field('Editor theme'), ' ');
+  await app.type(await app.field('Port'), String(used));
+  await app.click('.v-dialog .v-btn', 'update');
+  await errorText(app, await app.field('Port'));
+  await app.type(await app.field('Port'), port);
+  await app.click('.v-dialog .v-btn', 'update');
+  await until('the save', () => !('theme' in app.readSettings().projects[1].settings.editorTheme));
+});
+
+test('the settings page shows its errors and fills the startup address', async t => {
+  const app = await App.create(t);
+  const [first, second] = [project('First', await freePort()), project('Second', await freePort())];
+  app.writeSettings(settings(first, second));
+  await app.start();
+  await app.openManager();
+  await app.click('.v-tab', 'settings');
+
+  const url = '.settings-card :nth-child(1 of .v-text-field:not(.v-select)) input';
+  await app.click(await app.field('enabled'));
+  await app.click('.settings-card .v-btn', 'save');
+  assert.equal(await errorText(app, url), 'The URL cannot be empty.');
+  await app.key('Home'); // scroll to the top
+  await app.screenshot('startup-1-errors');
+
+  for (const { name, id, UrlAdmin } of [first, second]) {
+    await app.key('Home');
+    await app.click('.settings-card :nth-child(1 of .v-select)');
+    await app.click('.v-list-item', name);
+    assert.equal(await app.read(`document.querySelector('${url}').value`), UrlAdmin);
+    await app.click('.settings-card .v-btn', 'save');
+    await until('the save', () => app.readSettings().app.startupProjectWindow.id === id);
+    assert.equal(app.readSettings().app.startupProjectWindow.url, UrlAdmin);
+  }
+  await app.key('Home');
+  await app.screenshot('startup-2-filled');
+});

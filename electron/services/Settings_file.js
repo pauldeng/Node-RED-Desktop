@@ -237,6 +237,7 @@ class Settings_file {
                 tours: true
               },
               userDir: NodeRedPath,
+              fileWorkingDirectory: path.join(diretorioExecucao, 'Node-RED', 'Main'),
               StaticPatch: StaticPatch,
               functionGlobalContext: {},
               adminAuth: null,
