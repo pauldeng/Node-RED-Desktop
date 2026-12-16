@@ -1,12 +1,26 @@
 // Settings_file.js
 import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'path';
 import { app } from 'electron';
 import Logger from './Logger.js';
 import { randomUUID, X509Certificate } from 'node:crypto';
+import { isIn } from './ProjectTransfer.js';
 
 const diretorioExecucao = path.dirname(app.getPath('exe'));
+
+// The installer puts its uninstaller beside the app.
+export const isPortable = !existsSync(path.join(diretorioExecucao, 'unins000.exe'));
+
+// Paths in the app folder are saved relative to it, so that the user can move the folder.
+export function saveRelativePaths(settings) {
+  const relative = file => file && isIn(diretorioExecucao, path.resolve(diretorioExecucao, file))
+    ? path.relative(diretorioExecucao, path.resolve(diretorioExecucao, file)) || '.'
+    : file;
+  settings.StaticFolder = relative(settings.StaticFolder);
+  settings.fileWorkingDirectory = relative(settings.fileWorkingDirectory);
+  if (settings.https) Object.assign(settings.https, { key: relative(settings.https.key), cert: relative(settings.https.cert) });
+}
 
 // Caminho para o arquivo JSON na raiz do projeto
 const filePath = path.join(diretorioExecucao, 'Node-RED', 'settings.json');
@@ -72,6 +86,7 @@ class Settings_file {
 
       element.settings.userDir = projectPath;
       element.settings.StaticPatch = staticPath;
+      saveRelativePaths(element.settings);
     });
 
     await this.WriteFile(settings_file);
@@ -146,7 +161,7 @@ class Settings_file {
 
     return this.#cachedSettings.projects.some(({ settings: { https } }) => {
       try {
-        return https?.enabled === true && new X509Certificate(readFileSync(https.cert)).raw.equals(new X509Certificate(data).raw);
+        return https?.enabled === true && new X509Certificate(readFileSync(path.resolve(diretorioExecucao, https.cert))).raw.equals(new X509Certificate(data).raw);
       } catch {
         return false; // a certificate that cannot be read
       }

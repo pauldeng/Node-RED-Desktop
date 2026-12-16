@@ -1,4 +1,15 @@
-import Settings_file from "../services/Settings_file.js";
+import { app } from 'electron';
+import Settings_file, { isPortable } from "../services/Settings_file.js";
+
+// "Start when I sign in": only for the portable copy on Windows.
+function setLoginItem(openAtLogin) {
+  if (process.platform === 'win32' && isPortable && app.isPackaged) app.setLoginItemSettings({ openAtLogin });
+}
+
+// At each start: the user can move the app folder, so the path in Windows can be old.
+export async function keepLoginItem() {
+  if ((await Settings_file.getFile()).app.openAtLogin) setLoginItem(true);
+}
 
 class RedudancySettings {
   
@@ -16,8 +27,12 @@ class RedudancySettings {
   }
 
   async set_startupProjectWindow(iPayload) {
-    await Settings_file.update(settings_file => {
-      settings_file.app.theme = iPayload.app.theme || "dark";
+    const openAtLogin = iPayload.app.openAtLogin === true;
+    const changed = await Settings_file.update(settings_file => {
+      const { app } = settings_file;
+      const changed = openAtLogin !== (app.openAtLogin === true);
+      app.openAtLogin = openAtLogin;
+      app.theme = iPayload.app.theme || "dark";
 
       settings_file.app.startupProjectWindow = {
         enabled: iPayload.app.startupProjectWindow.enabled,
@@ -25,7 +40,9 @@ class RedudancySettings {
         id: iPayload.app.startupProjectWindow.id,
         url: iPayload.app.startupProjectWindow.url,
       };
+      return changed;
     });
+    if (changed) setLoginItem(openAtLogin);
   }
 
   async set_ServiceSettings(iPayload) {

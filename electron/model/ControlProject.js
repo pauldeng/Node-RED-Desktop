@@ -1,4 +1,4 @@
-import Settings_file from "../services/Settings_file.js";
+import Settings_file, { saveRelativePaths } from "../services/Settings_file.js";
 import path from 'path';
 import net from 'node:net';
 import { app, BrowserWindow } from 'electron';
@@ -53,7 +53,7 @@ function applyForm(project, form, adminAuth) {
     const old = project.settings ?? {};
     const next = form.settings;
 
-    return {
+    const result = {
         ...project,
         "description": form.description ?? "",
         "version": form.version ?? "0.0.1",
@@ -104,6 +104,8 @@ function applyForm(project, form, adminAuth) {
             }
         }
     };
+    saveRelativePaths(result.settings);
+    return result;
 }
 
 async function readAdminAuth(form) {

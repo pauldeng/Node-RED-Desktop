@@ -2,7 +2,7 @@ import { ipcMain, BrowserWindow, app, dialog } from 'electron';
 
 import ChildProcessManagerRED from "../services/childProcess/ChildProcessManagerRED.js";
 import ControlProject from "../model/ControlProject.js";
-import Settings_file from "../services/Settings_file.js"
+import Settings_file, { isPortable } from "../services/Settings_file.js"
 
 import Project_openElectronWindow from "../model/Project_openElectronWindow.js"
 import ProjectLog from "../model/ProjectLog.js";
@@ -29,7 +29,8 @@ export function registerProjectRoutes() {
     const settings = await Settings_file.getFile();
     return {
       ...settings,
-      appVersion: app.getVersion()
+      appVersion: app.getVersion(),
+      isPortable
     };
   })
 

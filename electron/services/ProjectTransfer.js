@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import Settings from './Settings_file.js';
+import Settings, { saveRelativePaths } from './Settings_file.js';
 import Workers from './childProcess/ChildProcessManagerRED.js';
 import Logger from './Logger.js';
 
@@ -168,8 +168,8 @@ function compare(incoming, current) {
   return {
     projects: incoming.projects.map(project => {
       const matches = current.projects.filter(p => p.id === project.id || equalName(p.name, project.name));
-      const { StaticFolder, https } = project.settings;
-      const outside = [StaticFolder, https?.key, https?.cert].filter(item => item && !isIn(root(), path.resolve(root(), item)));
+      const { StaticFolder, fileWorkingDirectory, https } = project.settings;
+      const outside = [StaticFolder, fileWorkingDirectory, https?.key, https?.cert].filter(item => item && !isIn(root(), path.resolve(root(), item)));
       return { id: project.id, name: project.name, outside, incoming: project, existing: matches, conflict: matches.length > 0 };
     }),
     groups: groups.filter(key => groupValue(incoming, key) !== undefined).map(key => ({ key, incoming: groupValue(incoming, key), existing: groupValue(current, key) ?? null, conflict: JSON.stringify(groupValue(incoming, key)) !== JSON.stringify(groupValue(current, key)) }))
@@ -291,6 +291,7 @@ class ProjectTransfer {
           moved.push({ from: target });
           p.settings.userDir = target;
           p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
+          saveRelativePaths(p.settings);
         }
         current.projects = [...others, ...selected];
         for (const key of chosenGroups) { if (key === 'redundancy') current.redundancy = incoming.redundancy; else current.app[key] = incoming.app[key]; }

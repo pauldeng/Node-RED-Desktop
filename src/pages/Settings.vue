@@ -40,6 +40,8 @@
           <v-text-field type="number" v-model="settingsJson.redundancy.port" hide-details="auto" class="mb-6"
             :error="errors.port.length > 0" :error-messages="errors.port" />
 
+          <v-checkbox v-if="isWindows && isPortable" v-model="settingsJson.app.openAtLogin" label="Start when I sign in to Windows" />
+
           <div class="field-label">Theme</div>
           <v-select class="mb-6" :items="themeOptions" item-title="title" item-value="value"
             v-model="settingsJson.app.theme" density="comfortable" hide-details />
@@ -116,6 +118,7 @@ import { notify } from "@/utils/notify.js";
 
 const isWindows = window.api?.isWindows ? window.api.isWindows() : false;
 const appVersion = ref("");
+const isPortable = ref(false);
 
 // JSON base
 const settingsJson = reactive({
@@ -123,6 +126,7 @@ const settingsJson = reactive({
     name: null,
     version: null,
     theme: "dark",
+    openAtLogin: false,
     startupProjectWindow: {
       enabled: null,
       fullscreen: false,
@@ -178,12 +182,14 @@ onMounted(async () => {
   renderProjects(payload);
   rendersettingsJson(payload);
   appVersion.value = payload.appVersion || "";
+  isPortable.value = payload.isPortable;
 });
 
 // substitui JSON inteiro do settingsJson
 function rendersettingsJson(iPayload) {
   const cleanPayload = JSON.parse(JSON.stringify(iPayload));
   delete cleanPayload.appVersion;
+  delete cleanPayload.isPortable;
   if (cleanPayload.app && !cleanPayload.app.theme) {
     cleanPayload.app.theme = "dark";
   }

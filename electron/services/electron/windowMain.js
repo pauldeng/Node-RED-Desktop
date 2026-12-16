@@ -8,7 +8,8 @@ import CommandLineService from "../commandLine/CommandLineService.js";
 import ChildProcessManagerRED from "../childProcess/ChildProcessManagerRED.js";
 import Logger from "../Logger.js";
 
-export default async function () {
+// started: a promise. A second start waits for it, because the paths in settings.json can be old until then.
+export default function (started) {
   const gotTheLock = app.requestSingleInstanceLock({ argv: process.argv });
 
   if (!gotTheLock) {
@@ -18,6 +19,7 @@ export default async function () {
   }
 
   app.on("second-instance", async (event, argv, workingDirectory, additionalData) => {
+    await started;
     Logger.info("Second instance event triggered");
     const argsToUse = (additionalData && Array.isArray(additionalData.argv)) ? additionalData.argv : argv;
 
