@@ -50,6 +50,8 @@
           <div v-for="project in preview.projects" :key="project.id" class="review-item">
             <v-checkbox v-model="importSelection.projects" :value="project.id" :label="project.name + (project.conflict ? ' — replaces existing project' : ' — new project')" hide-details density="compact" />
             <p v-if="project.conflict" class="text-warning ml-9">Will replace: {{ project.existing.map(p => p.name + ' (' + p.id + ')').join(', ') }}</p>
+            <p v-if="project.outside.length" class="text-warning ml-9">Uses files or folders outside the app folder: {{ project.outside.join(', ') }}</p>
+            <p v-if="project.incoming.settings.uiHost !== '127.0.0.1'" class="text-warning ml-9">Other devices on your network can connect to this project.</p>
             <v-expansion-panels class="mt-2"><v-expansion-panel title="Compare project settings"><v-expansion-panel-text><div class="comparison"><div><strong>Current</strong><pre>{{ pretty(project.existing) }}</pre></div><div><strong>Archive</strong><pre>{{ pretty(project.incoming) }}</pre></div></div></v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
           </div>
           <v-divider class="my-5" />
