@@ -43,6 +43,10 @@ async function start() {
     folderError = new Error(`The app cannot write to its folder. Move the app folder to a place where you can write, for example your Documents folder. ${error.message}`);
   }
 
+  // Before the lock: without its own folder, this copy would use the lock of a different copy and quit without a message.
+  // Linux shows an error box only after Electron is ready.
+  if (folderError && process.platform === 'win32') throw folderError;
+
   const started = Promise.withResolvers();
   if (!windowMain(started.promise)) return; // A different process of this copy already runs.
 
