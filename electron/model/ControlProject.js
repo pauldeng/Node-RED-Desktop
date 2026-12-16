@@ -1,7 +1,7 @@
 import Settings_file, { saveRelativePaths } from "../services/Settings_file.js";
 import path from 'path';
 import net from 'node:net';
-import { app, BrowserWindow } from 'electron';
+import { app } from 'electron';
 import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
@@ -10,25 +10,6 @@ import { openGitFolder } from '../services/GitFolder.js';
 import { randomUUID } from 'crypto';
 const diretorioExecucao = path.dirname(app.getPath('exe'));
 import Logger from "../services/Logger.js";
-
-function hasDuplicateUsernames(users) {
-    const normalized = new Set();
-
-    for (const user of users) {
-        const username = String(user?.username ?? "").trim().toLowerCase();
-        if (!username) {
-            continue;
-        }
-
-        if (normalized.has(username)) {
-            return true;
-        }
-
-        normalized.add(username);
-    }
-
-    return false;
-}
 
 const canListen = (port) => new Promise(resolve => {
     const server = net.createServer().once("error", () => resolve(false)).listen(port, () => server.close(() => resolve(true)));
@@ -113,18 +94,12 @@ async function readAdminAuth(form) {
         return null;
     }
 
-    const users = Array.isArray(form.settings?.adminAuth?.users) ? form.settings.adminAuth.users : [];
-    if (hasDuplicateUsernames(users)) {
+    const { users } = form.settings.adminAuth;
+    if (new Set(users.map(user => String(user.username ?? "").trim().toLowerCase())).size < users.length) {
         throw new Error("Duplicate usernames are not allowed.");
     }
 
     return await Password_settings.enable_password_writing(users);
-}
-
-function refreshWindows() {
-    BrowserWindow.getAllWindows().forEach(win => {
-        win.webContents.send("ctl_serverConfig_uploadProject_msg", { texto: 'refresh' });
-    });
 }
 
 class ControlProject {
@@ -140,7 +115,7 @@ class ControlProject {
                     throw new Error("This project name is not permitted. Use a different name.");
                 }
                 if (settings.projects.some(p => equalName(p.name, iPayload.name))) {
-                    throw new Error("Project name already exists.");
+                    throw Object.assign(new Error("Project name already exists."), { field: "name" });
                 }
                 const folder = ownFolder(iPayload.name, settings.projects);
 
@@ -159,7 +134,6 @@ class ControlProject {
             }
 
             Logger.info(`${iPayload.name} created`)
-            refreshWindows();
             return { "status": true }
 
         } catch (error) {
@@ -185,7 +159,6 @@ class ControlProject {
             });
 
             Logger.info(`${iPayload.name} update`)
-            refreshWindows();
             return { "status": true }
 
         } catch (error) {
@@ -209,7 +182,6 @@ class ControlProject {
             });
 
             // Only after a good save: a failed save must not cost the user their flows.
-            refreshWindows();
             let userDir;
             try {
                 userDir = ownFolder(name, others);

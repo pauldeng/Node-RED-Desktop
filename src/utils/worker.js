@@ -1,6 +1,6 @@
 import { notify } from "@/utils/notify.js";
 
-const COLORS = { stopped: "grey", starting: "light-green", running: "green", stopping: "orange", failed: "red" };
+const COLORS = { stopped: "blue-grey", starting: "light-green", running: "green", stopping: "orange", failed: "red" };
 
 // A project that is stopped is not in the list.
 export function workerStatus(list, id) {

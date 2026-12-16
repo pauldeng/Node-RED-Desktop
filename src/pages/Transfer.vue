@@ -21,7 +21,7 @@
         <v-toolbar flat density="compact">
           <v-toolbar-title>Export projects and settings</v-toolbar-title>
           <v-spacer />
-          <v-btn icon :disabled="busy" @click="exportDialog = false"><v-icon>mdi-close</v-icon></v-btn>
+          <v-btn icon aria-label="Close" :disabled="busy" @click="exportDialog = false"><v-icon>mdi-close</v-icon></v-btn>
         </v-toolbar>
         <v-card-text class="transfer-dialog-body">
           <h3>Projects</h3>
@@ -41,7 +41,7 @@
         <v-toolbar flat density="compact">
           <v-toolbar-title>Review import</v-toolbar-title>
           <v-spacer />
-          <v-btn icon :disabled="busy" @click="importDialog = false"><v-icon>mdi-close</v-icon></v-btn>
+          <v-btn icon aria-label="Close" :disabled="busy" @click="importDialog = false"><v-icon>mdi-close</v-icon></v-btn>
         </v-toolbar>
         <v-card-text v-if="preview" class="transfer-dialog-body">
           <v-alert type="warning" variant="tonal" class="mb-4">Selected conflicts replace the listed projects and their complete folders, or the complete configuration section. Review before importing.</v-alert>

@@ -6,31 +6,14 @@ import RED from 'node-red';
 import path from 'path';
 import fs from 'fs';
 
-function sanitizePackageName(name) {
-  if (!name) return 'node-red-project';
-  
-  // Convert to lowercase and normalize accents/diacritics
-  let cleanName = name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  // Replace invalid characters with hyphens
-  cleanName = cleanName.replace(/[^a-z0-9_.-]/g, "-");
-
-  // Remove leading dots, underscores, or hyphens
-  cleanName = cleanName.replace(/^([._-])+/, "");
-
-  // Merge consecutive hyphens, dots, or underscores
-  cleanName = cleanName.replace(/-+/g, "-");
-  cleanName = cleanName.replace(/\.+/g, ".");
-  cleanName = cleanName.replace(/_+/g, "_");
-
-  if (!cleanName) {
-    cleanName = 'node-red-project';
-  }
-
-  return cleanName.substring(0, 214);
+// npm permits only these names.
+function packageName(name) {
+  return name.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "") // removes accents
+    .replace(/[^a-z0-9_.-]/g, "-")
+    .replace(/^[._-]+/, "")
+    .replace(/([._-])\1+/g, "$1")
+    .slice(0, 214) || "node-red-project";
 }
 
 // It runs on Node-RED in a process originating from the childprocess.
@@ -80,41 +63,15 @@ function sanitizePackageName(name) {
   // The app saves the paths in its own folder as relative paths.
   if (settings_read.fileWorkingDirectory) settings_read.fileWorkingDirectory = path.resolve(execPath, settings_read.fileWorkingDirectory);
 
-  // Update/create package.json in userDir to match current settings name, description, and version
+  // Node-RED saves the installed modules in package.json. If the file is damaged, do not replace it: this would remove them.
   try {
-    const userDir = settings_read.userDir;
-    if (userDir) {
-      if (!fs.existsSync(userDir)) {
-        fs.mkdirSync(userDir, { recursive: true });
-      }
-      
-      const packageJsonPath = path.join(userDir, 'package.json');
-      const projName = jsonParam.settings.name || 'node-red-project';
-      const projDesc = jsonParam.settings.description || 'A Node-RED Project';
-      const projVersion = jsonParam.settings.version || '0.0.1';
-      
-      const sanitizedName = sanitizePackageName(projName);
-      
-      let pkg = {};
-      if (fs.existsSync(packageJsonPath)) {
-        try {
-          const data = fs.readFileSync(packageJsonPath, 'utf8');
-          pkg = JSON.parse(data);
-        } catch (e) {
-          // ignore parsing error, start fresh
-        }
-      }
-      
-      pkg.name = sanitizedName;
-      pkg.description = projDesc;
-      pkg.version = projVersion;
-      
-      if (!pkg.dependencies) {
-        pkg.dependencies = {};
-      }
-      
-      fs.writeFileSync(packageJsonPath, JSON.stringify(pkg, null, 2), 'utf8');
-    }
+    const file = path.join(settings_read.userDir, 'package.json');
+    const pkg = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    pkg.name = packageName(jsonParam.settings.name);
+    pkg.description = jsonParam.settings.description || 'A Node-RED Project';
+    pkg.version = jsonParam.settings.version || '0.0.1';
+    pkg.dependencies ??= {};
+    fs.writeFileSync(file, JSON.stringify(pkg, null, 2));
   } catch (err) {
     console.error('Failed to update project package.json:', err);
   }
@@ -166,34 +123,14 @@ function sanitizePackageName(name) {
 
     // Periodic stats for the parent process to display
     let prevCpu = process.cpuUsage();
-    let prevHr = process.hrtime.bigint();
-    let prevRu = process.resourceUsage();
+    let prevTime = performance.now();
     metricsTimer = setInterval(() => {
-      const memory = process.memoryUsage();
-      const nowHr = process.hrtime.bigint();
-      const elapsedUs = Number(nowHr - prevHr) / 1000;
-      prevHr = nowHr;
-
-      const cpuDelta = process.cpuUsage(prevCpu);
+      const cpu = process.cpuUsage(prevCpu);
+      const time = performance.now();
+      const cpuPercent = (cpu.user + cpu.system) / (time - prevTime) / 10; // microseconds and milliseconds
       prevCpu = process.cpuUsage();
-
-      const cpuUsedUs = cpuDelta.user + cpuDelta.system;
-      const cpuPercent = elapsedUs > 0 ? (cpuUsedUs / elapsedUs) * 100 : 0;
-
-      const ru = process.resourceUsage();
-      const readDelta = ru.fsRead - prevRu.fsRead;
-      const writeDelta = ru.fsWrite - prevRu.fsWrite;
-      prevRu = ru;
-
-      const metrics = {
-        cmd: 'metrics',
-        rssBytes: memory.rss,
-        cpuPercent,
-        diskReadBytesPerSec: elapsedUs > 0 ? (readDelta / (elapsedUs / 1e6)) : 0,
-        diskWriteBytesPerSec: elapsedUs > 0 ? (writeDelta / (elapsedUs / 1e6)) : 0,
-      };
-
-      process.send(metrics, () => {});
+      prevTime = time;
+      process.send({ cmd: 'metrics', rssBytes: process.memoryUsage.rss(), cpuPercent }, () => {});
     }, 1000);
   });
 })();

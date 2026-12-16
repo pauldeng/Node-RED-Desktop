@@ -159,7 +159,7 @@ class ChildProcessManagerRED {
       if (worker.state === 'stopping') {
         Logger.info(`Stopped Node-RED: ${project.name}`);
         worker.state = 'stopped';
-        started.resolve({ status: false, message: 'The project was stopped before it started.' });
+        started.resolve({ status: true }); // the user stopped it during the start
       } else {
         Object.assign(worker, { state: 'failed', lastError: failure ?? reason });
         Logger.error(`${project.name} failed: ${worker.lastError}`);
@@ -223,8 +223,6 @@ class ChildProcessManagerRED {
       pid: worker.pid,
       rssBytes: worker.metrics.rssBytes ?? null,
       cpuPercent: worker.metrics.cpuPercent ?? null,
-      diskReadBytesPerSec: worker.metrics.diskReadBytesPerSec ?? null,
-      diskWriteBytesPerSec: worker.metrics.diskWriteBytesPerSec ?? null,
       state: worker.state,
       lastError: worker.lastError
     }));

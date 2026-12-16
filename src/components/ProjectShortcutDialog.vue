@@ -4,7 +4,7 @@
       <v-toolbar flat density="compact">
         <v-toolbar-title>Create Desktop Shortcut</v-toolbar-title>
         <v-spacer />
-        <v-btn icon @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
+        <v-btn icon aria-label="Close" @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
       </v-toolbar>
 
       <v-card-text class="pt-4">
@@ -115,28 +115,12 @@ const saving = ref(false);
 
 const isWindowMode = computed(() => mode.value === "dashboard" || mode.value === "editor");
 
-const previewArgs = computed(() => {
-  const parts = [`--project "${projectId.value}"`];
-
-  if (mode.value === "stop") {
-    parts.push("--stop");
-    return parts.join(" ");
-  }
-
-  if (mode.value === "start") {
-    parts.push("--start");
-    return parts.join(" ");
-  }
-
-  parts.push(`--mode ${mode.value}`);
-  if (autoStart.value) {
-    parts.push("--start");
-  }
-  if (fullscreen.value) {
-    parts.push("--fullscreen true");
-  }
-  return parts.join(" ");
-});
+const previewArgs = computed(() => [
+  `--project "${projectId.value}"`,
+  isWindowMode.value ? `--mode ${mode.value}` : `--${mode.value}`,
+  isWindowMode.value && autoStart.value && "--start",
+  isWindowMode.value && fullscreen.value && "--fullscreen true"
+].filter(Boolean).join(" "));
 
 watch(
   () => props.modelValue,
@@ -181,13 +165,9 @@ async function onCreate() {
   saving.value = true;
   try {
     const result = await window.api.post("/ctl_project_createShortcut", {
-      projectId: projectId.value,
-      projectName: props.projectName,
-      shortcutName: trimmedName,
-      mode: mode.value,
-      start: isWindowMode.value ? autoStart.value : mode.value === "start",
-      fullscreen: isWindowMode.value ? fullscreen.value : false,
-      description: description.value
+      name: trimmedName,
+      args: previewArgs.value,
+      description: description.value.trim() || `Node-RED Desktop - ${props.projectName}`
     });
 
     if (result?.status) {

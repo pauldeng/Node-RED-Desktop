@@ -183,7 +183,7 @@
         :error-messages="errors.httpsKey"
         append-inner-icon="mdi-folder-open"
         title="Select HTTPS key file"
-        @click:append-inner="selectKeyFile"
+        @click:append-inner="selectHttpsFile('key', 'Select HTTPS Key File', ['key', 'pem'])"
       />
 
       <v-text-field
@@ -192,7 +192,7 @@
         :error-messages="errors.httpsCert"
         append-inner-icon="mdi-folder-open"
         title="Select HTTPS cert file"
-        @click:append-inner="selectCertFile"
+        @click:append-inner="selectHttpsFile('cert', 'Select HTTPS Certificate File', ['crt', 'pem', 'cert'])"
       />
     </v-form>
   </section>
@@ -206,8 +206,8 @@ const hasGit = ref(true);
 onMounted(async () => { hasGit.value = await window.api.get("/git"); });
 
 async function selectGitFolder() {
-  const { folderPath } = await window.api.post("/ctl_project_select_folder", { title: "Select the Git folder" });
-  if (folderPath) await inspectGit(folderPath);
+  const folder = await window.api.post("/ctl_project_select_path", { title: "Select the Git folder", folder: true });
+  if (folder) await inspectGit(folder);
 }
 
 async function inspectGit(folder, flowFile) {
@@ -220,56 +220,17 @@ async function inspectGit(folder, flowFile) {
 }
 
 async function selectStaticFolder() {
-  try {
-    const res = await window.api.post("/ctl_project_select_folder", {
-      title: "Select Static Files Folder"
-    });
-    if (res && res.status !== false && !res.canceled && res.folderPath) {
-      props.local.settings.StaticFolder = res.folderPath;
-    }
-  } catch (err) {
-    console.error("Error selecting static folder:", err);
-  }
+  const folder = await window.api.post("/ctl_project_select_path", { title: "Select Static Files Folder", folder: true });
+  if (folder) props.local.settings.StaticFolder = folder;
 }
 
-async function selectKeyFile() {
-  try {
-    const res = await window.api.post("/ctl_project_select_file", {
-      title: "Select HTTPS Key File",
-      filters: [
-        { name: "Key Files (*.key, *.pem)", extensions: ["key", "pem"] },
-        { name: "All Files", extensions: ["*"] }
-      ]
-    });
-    if (res && res.status !== false && !res.canceled && res.filePath) {
-      if (!props.local.settings.https) {
-        props.local.settings.https = { enabled: false, key: "", cert: "" };
-      }
-      props.local.settings.https.key = res.filePath;
-    }
-  } catch (err) {
-    console.error("Error selecting HTTPS key file:", err);
-  }
-}
-
-async function selectCertFile() {
-  try {
-    const res = await window.api.post("/ctl_project_select_file", {
-      title: "Select HTTPS Certificate File",
-      filters: [
-        { name: "Certificate Files (*.crt, *.pem, *.cert)", extensions: ["crt", "pem", "cert"] },
-        { name: "All Files", extensions: ["*"] }
-      ]
-    });
-    if (res && res.status !== false && !res.canceled && res.filePath) {
-      if (!props.local.settings.https) {
-        props.local.settings.https = { enabled: false, key: "", cert: "" };
-      }
-      props.local.settings.https.cert = res.filePath;
-    }
-  } catch (err) {
-    console.error("Error selecting HTTPS cert file:", err);
-  }
+// field: key or cert
+async function selectHttpsFile(field, title, extensions) {
+  const file = await window.api.post("/ctl_project_select_path", {
+    title,
+    filters: [{ name: extensions.map(e => `*.${e}`).join(", "), extensions }, { name: "All Files", extensions: ["*"] }]
+  });
+  if (file) props.local.settings.https[field] = file;
 }
 
 const permissionOptions = [
@@ -278,36 +239,11 @@ const permissionOptions = [
 ];
 
 function addAdminUser() {
-  const users = getAdminUsers();
-  users.push({
-    username: "",
-    password: "",
-    permissions: "*"
-  });
+  props.local.settings.adminAuth.users.push({ username: "", password: "", permissions: "*" });
 }
 
 function removeAdminUser(index) {
-  const users = getAdminUsers();
-  if (users.length <= 1) {
-    return;
-  }
-
-  users.splice(index, 1);
-}
-
-function getAdminUsers() {
-  if (!props.local.settings.adminAuth) {
-    props.local.settings.adminAuth = {
-      type: "credentials",
-      users: []
-    };
-  }
-
-  if (!Array.isArray(props.local.settings.adminAuth.users)) {
-    props.local.settings.adminAuth.users = [];
-  }
-
-  return props.local.settings.adminAuth.users;
+  props.local.settings.adminAuth.users.splice(index, 1);
 }
 
 const props = defineProps({
@@ -322,10 +258,6 @@ const props = defineProps({
   submitType: {
     type: String,
     required: true
-  },
-  submitLabel: {
-    type: String,
-    required: true
   }
 });
 
@@ -335,30 +267,10 @@ const networkAccess = computed({
   set: (on) => (props.local.settings.uiHost = on ? "0.0.0.0" : "127.0.0.1")
 });
 
-const hasEmptyUserError = computed(() =>
-  (Array.isArray(props.errors.user) && props.errors.user.some((message) => message.startsWith("User "))) ||
-  (Array.isArray(props.errors.password) && props.errors.password.some((message) => message.startsWith("Password ")))
-);
-
-function getUserMessages(index) {
-  if (!Array.isArray(props.errors.user)) {
-    return [];
-  }
-  const marker = `User ${index + 1} `;
-  return props.errors.user.filter((message) => message.startsWith(marker));
-}
-
-function getPasswordMessages(index) {
-  if (!Array.isArray(props.errors.password)) {
-    return [];
-  }
-  const marker = `Password ${index + 1} `;
-  return props.errors.password.filter((message) => message.startsWith(marker));
-}
-
-function userHasError(index) {
-  return getUserMessages(index).length > 0 || getPasswordMessages(index).length > 0;
-}
+const hasEmptyUserError = computed(() => props.errors.user.length > 0 || props.errors.password.length > 0);
+const getUserMessages = index => props.errors.user.filter(message => message.startsWith(`User ${index + 1} `));
+const getPasswordMessages = index => props.errors.password.filter(message => message.startsWith(`Password ${index + 1} `));
+const userHasError = index => getUserMessages(index).length > 0 || getPasswordMessages(index).length > 0;
 
 // Replace the port number in a URL string with a new port.
 function replacePortInUrl(url, newPort) {

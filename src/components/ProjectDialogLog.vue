@@ -1,74 +1,45 @@
 <template>
   <section class="log-panel">
     <div class="log-toolbar mb-2">
-      <v-chip size="small" color="grey-lighten-2">
-        {{ logFileName ? `File: ${logFileName}` : "File: -" }}
-      </v-chip>
+      <v-chip size="small" color="grey-lighten-2">File: {{ file || "-" }}</v-chip>
       <v-spacer />
-      <v-btn size="small" variant="outlined" @click="emit('refresh')">Refresh</v-btn>
+      <v-btn size="small" variant="outlined" @click="refresh">Refresh</v-btn>
     </div>
 
-    <v-alert v-if="logError" type="error" density="compact" class="mb-2">
-      {{ logError }}
-    </v-alert>
+    <v-alert v-if="error" type="error" density="compact" class="mb-2">{{ error }}</v-alert>
 
-    <pre ref="logContentRef" class="log-content" @scroll="onScroll">{{ projectLogText || "No logs for this project." }}</pre>
+    <pre ref="content" class="log-content">{{ text || "No logs for this project." }}</pre>
   </section>
 </template>
 
 <script setup>
-import { nextTick, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref } from "vue";
 
-defineProps({
-  projectLogText: {
-    type: String,
-    default: ""
-  },
-  logFileName: {
-    type: String,
-    default: ""
-  },
-  logError: {
-    type: String,
-    default: ""
-  }
-});
+const props = defineProps({ projectId: String });
 
-const emit = defineEmits(["refresh", "log-scroll"]);
-const logContentRef = ref(null);
+const content = ref(null);
+const text = ref("");
+const file = ref("");
+const error = ref("");
+let timer;
 
-function onScroll() {
-  const element = logContentRef.value;
-  if (!element) return;
-  emit("log-scroll", {
-    scrollTop: element.scrollTop,
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight
-  });
-}
-
-async function scrollToBottom() {
+async function refresh() {
+  const result = await window.api.post("/ctl_project_log_tail", { id: props.projectId, lines: 150 });
+  const element = content.value;
+  if (!element) return; // closed
+  const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight <= 6;
+  text.value = result.text;
+  file.value = result.file;
+  error.value = result.error;
   await nextTick();
-  if (!logContentRef.value) return;
-  logContentRef.value.scrollTop = logContentRef.value.scrollHeight;
+  if (atEnd) element.scrollTop = element.scrollHeight;
 }
 
-async function setScrollTop(value) {
-  await nextTick();
-  if (!logContentRef.value) return;
-  logContentRef.value.scrollTop = value;
-}
-
-function getScrollTop() {
-  if (!logContentRef.value) return 0;
-  return logContentRef.value.scrollTop;
-}
-
-defineExpose({
-  scrollToBottom,
-  setScrollTop,
-  getScrollTop
+onMounted(() => {
+  refresh();
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, 1500);
 });
+onUnmounted(() => clearInterval(timer));
 </script>
 
 <style scoped>

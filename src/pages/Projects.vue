@@ -1,16 +1,7 @@
 <template>
-
-    <ProjectTable/>
-
+  <ProjectTable />
 </template>
 
-
-
-
 <script setup>
-import ProjectTable from "@/components/ProjectTable.vue"
-
-
-
-
+import ProjectTable from "@/components/ProjectTable.vue";
 </script>

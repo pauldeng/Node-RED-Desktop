@@ -121,18 +121,16 @@
     </div>
 
     <!-- ── Delete ── -->
-    <template v-if="submitLabel === 'Update'">
-      <v-divider class="my-4" />
-      <div class="action-row">
-        <v-btn
-          class="action-btn"
-          size="small"
-          color="red"
-          prepend-icon="mdi-trash-can"
-          @click="emit('confirm-delete')"
-        >Delete Project</v-btn>
-      </div>
-    </template>
+    <v-divider class="my-4" />
+    <div class="action-row">
+      <v-btn
+        class="action-btn"
+        size="small"
+        color="red"
+        prepend-icon="mdi-trash-can"
+        @click="emit('confirm-delete')"
+      >Delete Project</v-btn>
+    </div>
 
   </section>
 </template>
@@ -144,29 +142,16 @@ defineProps({
   projectsStatus: {
     type: Object,
     required: true
-  },
-  submitLabel: {
-    type: String,
-    required: true
   }
 });
 
 const emit = defineEmits(["open-action", "confirm-delete", "open-shortcut"]);
 
-const isWindows = window.api?.isWindows ? window.api.isWindows() : false;
+const isWindows = window.api.isWindows();
 const fullscreen = ref(false);
 
-function formatRam(bytes) {
-  if (bytes == null || Number.isNaN(bytes)) return "-";
-  const mb = bytes / 1024 / 1024;
-  return `${mb.toFixed(1)} MB`;
-}
-
-function formatCpu(percent) {
-  if (percent == null || Number.isNaN(percent)) return "-";
-  return `${percent.toFixed(1)}%`;
-}
-
+const formatRam = bytes => bytes == null ? "-" : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const formatCpu = percent => percent == null ? "-" : `${percent.toFixed(1)}%`;
 </script>
 
 <style scoped>

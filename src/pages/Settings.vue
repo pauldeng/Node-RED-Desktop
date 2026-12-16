@@ -116,7 +116,10 @@
 
 <script setup>
 import { reactive, onMounted, ref } from "vue";
+import { useTheme } from "vuetify";
 import { notify } from "@/utils/notify.js";
+
+const theme = useTheme();
 
 const isWindows = window.api?.isWindows ? window.api.isWindows() : false;
 const appVersion = ref("");
@@ -304,7 +307,7 @@ async function save() {
 
   if (result.status == true) {
     notify.success("Saved settings");
-    window.dispatchEvent(new CustomEvent("theme-changed", { detail: settingsJson.app.theme }));
+    theme.change(settingsJson.app.theme);
     return true;
   } else {
     notify.error("error while saving");

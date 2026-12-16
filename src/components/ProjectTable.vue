@@ -1,9 +1,5 @@
 <template>
   <v-card class="pa-4 project-card">
-    <!-- <v-card-title>
-      
-    </v-card-title> -->
-    <!-- 🔹 BARRA DE AÇÕES -->
     <div class="table-actions">
       <v-btn size="small" class="action-btn" color="grey" prepend-icon="mdi-plus" @click="openNewProject">
         New Project
@@ -46,7 +42,7 @@
             text-color="white"
             :color="item.projectsStatus.color"
             @mousedown="onNameMouseDown($event, item)"
-            @click="onNameClick($event, item)"
+            @click="onNameClick(item)"
             @contextmenu.prevent="openContextMenu($event, item)"
           >
             <v-icon v-if="item.adminAuth" size="16" class="mr-1 name-icon"
@@ -93,11 +89,9 @@
 
   </v-card>
 
-  <!-- Dialog de edição -->
   <ProjectDialog v-model:model-value="dialog" :project="selectedProject" :title="dialogTitle"
-    :submitLabel="dialogSubmitLabel" :readonlyName="false" :submitType="dialogSubmitType" @delete="confirmDelete(selectedProject)" />
+    :submitLabel="dialogSubmitLabel" :submitType="dialogSubmitType" @delete="confirmDelete(selectedProject)" />
 
-  <!-- Menu de contexto -->
   <ProjectContextMenu
     v-model="contextMenuVisible"
     :x="contextMenuX"
@@ -106,7 +100,6 @@
     @action="handleContextMenuAction"
   />
 
-  <!-- Modal de confirmação de exclusão -->
   <v-dialog v-model="deleteDialog" max-width="520">
     <v-card class="pa-4">
       <v-card-title class="text-h6 font-weight-bold">
@@ -134,7 +127,7 @@
     </v-card>
   </v-dialog>
 
-  <!-- 🔹 FLOATING DRAG PREVIEW GHOST -->
+  <!-- The name that follows the mouse during a drag -->
   <div
     v-if="isDragging && draggedItem"
     class="drag-preview-ghost"
@@ -179,18 +172,11 @@ const dragMouseX = ref(0);
 const dragMouseY = ref(0);
 let activeDragCleanup = null;
 
-function getRowProps(data) {
-  const item = data?.item?.raw ?? data?.item ?? data;
-  const isDragged = draggedItem.value && item && draggedItem.value.id === item.id;
-  const isOver = dragOverItem.value && item && dragOverItem.value.id === item.id;
-
+function getRowProps({ item }) {
+  const { id } = item;
   return {
-    "data-project-id": String(item?.id),
-    class: {
-      "draggable-row": true,
-      "is-dragging": !!isDragged,
-      "drag-over-row": !!(isOver && !isDragged),
-    }
+    "data-project-id": id,
+    class: { "is-dragging": draggedItem.value?.id === id, "drag-over-row": dragOverItem.value?.id === id }
   };
 }
 
@@ -199,27 +185,15 @@ function onNameMouseDown(event, item) {
 
   const startX = event.clientX;
   const startY = event.clientY;
-  let hasMoved = false;
-  let isCancelled = false;
-
   function onKeyDown(e) {
-    if (e.key === "Escape" || e.key === "Esc") {
-      isCancelled = true;
-      cleanup();
-    }
+    if (e.key === "Escape") cleanup();
   }
 
   function onMouseMove(e) {
-    if (isCancelled) return;
-
     dragMouseX.value = e.clientX;
     dragMouseY.value = e.clientY;
 
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-
-    if (!hasMoved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
-      hasMoved = true;
+    if (!isDragging.value && Math.max(Math.abs(e.clientX - startX), Math.abs(e.clientY - startY)) > 3) {
       isDragging.value = true;
       draggedItem.value = item;
       document.body.style.userSelect = "none";
@@ -228,17 +202,9 @@ function onNameMouseDown(event, item) {
 
     if (isDragging.value) {
       // Find element under cursor
-      const element = document.elementFromPoint(e.clientX, e.clientY);
-      if (element) {
-        const row = element.closest("tr");
-        if (row && row.dataset && row.dataset.projectId) {
-          const targetId = row.dataset.projectId;
-          const found = projects.value.find(p => String(p.id) === String(targetId));
-          if (found && found.id !== item.id) {
-            dragOverItem.value = found;
-          }
-        }
-      }
+      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest("tr[data-project-id]");
+      const found = projects.value.find(p => p.id === row?.dataset.projectId);
+      if (found && found.id !== item.id) dragOverItem.value = found;
 
       // Auto-scroll when cursor is near top/bottom edge of window
       const threshold = 90;
@@ -269,20 +235,10 @@ function onNameMouseDown(event, item) {
   }
 
   function onMouseUp() {
-    if (isCancelled) {
-      cleanup();
-      return;
+    if (dragOverItem.value) {
+      const index = target => projects.value.findIndex(p => p.id === target.id);
+      moveProject(index(item), index(dragOverItem.value));
     }
-
-    if (isDragging.value && dragOverItem.value && item) {
-      const fromIndex = projects.value.findIndex(p => p.id === item.id);
-      const toIndex = projects.value.findIndex(p => p.id === dragOverItem.value.id);
-
-      if (fromIndex !== -1 && toIndex !== -1 && fromIndex !== toIndex) {
-        moveProject(fromIndex, toIndex);
-      }
-    }
-
     cleanup();
   }
 
@@ -292,7 +248,7 @@ function onNameMouseDown(event, item) {
   window.addEventListener("keydown", onKeyDown);
 }
 
-function onNameClick(event, item) {
+function onNameClick(item) {
   if (isDragging.value) return;
   openEditDialog(item);
 }
@@ -304,15 +260,8 @@ async function moveProject(fromIndex, toIndex) {
 
   projects.value = updatedProjects;
 
-  const orderedIds = updatedProjects.map(p => p.id);
-  try {
-    const res = await window.api.put("/ctl_project_reorderProjects", { orderedIds });
-    if (res && res.status === false) {
-      console.error("Failed to reorder projects:", res.message);
-    }
-  } catch (err) {
-    console.error("Error calling reorder API:", err);
-  }
+  const result = await window.api.put("/ctl_project_reorderProjects", { orderedIds: updatedProjects.map(p => p.id) });
+  if (!result.status) notify.error(result.message);
   lastTable = ""; // show the saved order, also if the save failed
 }
 
@@ -326,16 +275,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener("visibilitychange", renderTable);
-  if (renderTimer) {
-    clearInterval(renderTimer);
-    renderTimer = null;
-  }
-  if (activeDragCleanup) {
-    activeDragCleanup();
-  }
+  clearInterval(renderTimer);
+  activeDragCleanup?.();
 });
 
-// ---------- CONTROLE DO DELETE MODAL ----------
 const deleteDialog = ref(false);
 const selectedToDelete = ref(null);
 
@@ -344,14 +287,13 @@ function confirmDelete(item) {
   deleteDialog.value = true;
 }
 
-function confirmDeleteYes() {
-  if (!selectedToDelete.value) return;
+async function confirmDeleteYes() {
+  const { id } = selectedToDelete.value;
   dialog.value = false;
-  deleteProject(selectedToDelete.value);
   deleteDialog.value = false;
-  selectedToDelete.value = null;
+  const result = await window.api.delete("/ctl_project_deleteProject", { id });
+  if (!result.status) notify.error(result.message);
 }
-// ------------------------------------------------
 
 let refreshing = false;
 let lastTable = "";
@@ -396,49 +338,10 @@ function openEditDialog(item) {
 }
 
 function openNewProject() {
-
-
-  let projecs_length = projects.value.length
-  let uiPort = 1880 + projecs_length
-
-  selectedProject.value = {
-    id: null,
-    name: `Project${projecs_length}`,
-    uiPort: uiPort,
-    autoStart: false,
-    UrlAdmin: `http://localhost:${uiPort}/red/admin`,
-    UrlDashboard: `http://localhost:${uiPort}/red/admin`,
-    adminAuth: false,
-    settings: {
-      flowFile: 'flows.json',
-      httpAdminRoot: '/red/admin',
-      httpNodeRoot: '/',
-      uiPort: uiPort,
-      ui: { path: '/' },
-      editorTheme: {
-        page: { title: `Project${projecs_length}` },
-        projects: { enabled: false },
-        tours: true,
-      },
-      userDir: '',
-      StaticPatch: '',
-      functionGlobalContext: {},
-      adminAuth: {
-        type: "credentials",
-        users: [
-          {
-            username: "",
-            password: "",
-            permissions: "*"
-          }
-        ]
-      },
-      StaticFolder: 'static',
-
-      https: { enabled: false, key: '', cert: '' },
-      telemetry: { enabled: false, updateNotification: false },
-    },
-  };
+  const number = projects.value.length;
+  const uiPort = 1880 + number;
+  const url = `http://localhost:${uiPort}/red/admin`;
+  selectedProject.value = { name: `Project${number}`, uiPort, UrlAdmin: url, UrlDashboard: url };
 
   dialogTitle.value = "New project";
   dialogSubmitLabel.value = "Save";
@@ -450,16 +353,6 @@ function controlSelected(action) {
   for (const project of selectedProjects.value) controlWorker(action, project);
 }
 
-async function deleteProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  const result = await window.api.delete("/ctl_project_deleteProject", data);
-  if (!result.status) notify.error(result.message);
-}
-
-
-// ---------- CONTROLE DO CONTEXT MENU ----------
 const contextMenuVisible = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
@@ -474,52 +367,20 @@ function openContextMenu(event, item) {
 }
 
 function handleContextMenuAction({ action, project }) {
-  if (!project) return;
-  switch (action) {
-    case "start":
-    case "stop":
-    case "restart":
-      controlWorker(action, project);
-      break;
-    case "open_editor":
-      openProjectAction("open_editor", project);
-      break;
-    case "open_dashboard":
-      openProjectAction("open_dashboard", project);
-      break;
-    case "open_folder":
-      openProjectAction("open_folder", project);
-      break;
-    case "delete":
-      confirmDelete(project);
-      break;
-  }
+  if (action === "delete") confirmDelete(project);
+  else if (["start", "stop", "restart"].includes(action)) controlWorker(action, project);
+  else openProjectAction(action, project);
 }
 
-function openProjectAction(action, item) {
-  const payload = {
-    action,
-    id: item.id,
-    fullscreen: false,
-  };
-  window.api.post("/ctl_project_windows_openEditor", payload);
+function openProjectAction(action, { id }) {
+  window.api.post("/ctl_project_windows_openEditor", { action, id });
 }
-
 </script>
 
 <style scoped>
 .table-wrapper {
   overflow-x: auto;
   width: 100%;
-}
-
-.fixed-table table {
-  border-collapse: separate !important;
-  border-spacing: 0 8px !important;
-  min-width: 950px;
-  width: 950px;
-  table-layout: fixed;
-  white-space: nowrap;
 }
 
 /* The column takes the remaining width, and its text does not make it wider. */
@@ -562,12 +423,6 @@ function openProjectAction(action, item) {
   cursor: grabbing;
 }
 
-.btn-small {
-  padding: 4px 8px !important;
-  font-size: 12px !important;
-  min-width: 50px !important;
-}
-
 .action-btn {
   width: 160px;
   justify-content: start !important;
@@ -602,10 +457,6 @@ function openProjectAction(action, item) {
   padding-bottom: 12px;
   margin-top: -12px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-.draggable-row {
-  transition: background-color 0.15s ease, border 0.15s ease;
 }
 
 :deep(tr.is-dragging) {
