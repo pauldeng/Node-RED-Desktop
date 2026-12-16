@@ -21,15 +21,4 @@ contextBridge.exposeInMainWorld('api', {
         ipcRenderer.on('transfer:progress', handler);
         return () => ipcRenderer.removeListener('transfer:progress', handler);
     },
-
-
-
-    send: (callback) => ipcRenderer.on('send:${route}', (event, data) => callback(data)),
-
-
-
-
-
-
 })
-

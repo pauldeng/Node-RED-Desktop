@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import Settings from './Settings_file.js';
+import { isWebUrl } from './electron/ElectronWindow.js';
 import Workers from './childProcess/ChildProcessManagerRED.js';
 import Logger from './Logger.js';
 
@@ -51,8 +52,6 @@ export function ownFolder(name, others) {
   if (others.some(other => key(other.name).startsWith(key(name)))) throw new Error(`A different project also uses the folder: ${name}`);
   return path.join(nodeDir, name);
 }
-
-export const isWebUrl = url => /^https?:\/\//i.test(url);
 
 const isIn = (folder, item) => {
   const relative = path.relative(folder, item);
