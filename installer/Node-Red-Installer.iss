@@ -6,8 +6,8 @@
 #define MyBuildDir AddBackslash(SourcePath) + "..\build\NodeRedDesktop-win32-x64"
 ; Read the packaged executable version, which electron-packager sets from package.json.
 #define MyAppVersion GetVersionNumbersString(MyBuildDir + "\" + MyAppExeName)
-#define MyAppPublisher "vitor miao"
-#define MyAppURL "https://vitormiao.com/"
+#define MyAppPublisher "Paul Deng"
+#define MyAppURL "https://github.com/pauldeng/Node-RED-Desktop"
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.

@@ -51,12 +51,11 @@ jobs:
       - run: npm ci
       - run: npm run build64
       - run: Compress-Archive build/NodeRedDesktop-win32-x64 "Node-RED-Desktop-$env:GITHUB_REF_NAME-win-x64.zip"
-      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\Node-Red-Installer.iss'
       - uses: actions/download-artifact@v8
         with:
           name: linux
           path: linux
       - name: Make the draft release
-        run: gh release create $env:GITHUB_REF_NAME --draft --verify-tag --generate-notes (Get-Item Node-RED-Desktop-*.zip, installer/Output/*.exe, linux/*)
+        run: gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title $env:GITHUB_REF_NAME --notes-file .github/release-notes.md (Get-Item Node-RED-Desktop-*.zip, linux/*)
         env:
           GH_TOKEN: ${{ github.token }}
