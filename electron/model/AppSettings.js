@@ -1,35 +1,65 @@
+import { app, powerSaveBlocker } from 'electron';
 import Settings_file from "../services/Settings_file.js";
+import { isPortable } from "../services/folders.js";
+
+// "Start when I sign in": only for the portable copy on Windows.
+function setLoginItem(openAtLogin) {
+  if (process.platform === 'win32' && isPortable && app.isPackaged) app.setLoginItemSettings({ openAtLogin });
+}
+
+let awake = null;
+function setKeepAwake(keepAwake) {
+  if (keepAwake && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!keepAwake && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
+export async function applySystemOptions() {
+  const { openAtLogin, keepAwake } = (await Settings_file.getFile()).app;
+  // The user can move the app folder, so the path in Windows can be old. If it is correct, do not write it:
+  // that would cancel a "Disable" in Task Manager.
+  if (openAtLogin && !app.getLoginItemSettings().openAtLogin) setLoginItem(true);
+  setKeepAwake(keepAwake === true);
+}
 
 class RedudancySettings {
   
   async set_RedudancySettings(iPayload) {
-    const settings_file = await Settings_file.getFile();
-
-    settings_file.redundancy = {
-      enabled: iPayload.redundancy.enabled,
-      type: iPayload.redundancy.type,
-      ip: iPayload.redundancy.ip,
-      port: parseInt(iPayload.redundancy.port) ,
-      timeout_ms_primary: 250,
-      timeout_ms_secondary: 500,
-    };
-
-    await Settings_file.WriteFile(settings_file);
+    await Settings_file.update(settings_file => {
+      settings_file.redundancy = {
+        enabled: iPayload.redundancy.enabled,
+        type: iPayload.redundancy.type,
+        ip: iPayload.redundancy.ip,
+        port: parseInt(iPayload.redundancy.port) ,
+        timeout_ms_primary: 250,
+        timeout_ms_secondary: 500,
+      };
+    });
   }
 
   async set_startupProjectWindow(iPayload) {
-    const settings_file = await Settings_file.getFile();
+    const openAtLogin = iPayload.app.openAtLogin === true;
+    const keepAwake = iPayload.app.keepAwake === true;
+    const changed = await Settings_file.update(settings_file => {
+      const { app } = settings_file;
+      const changed = openAtLogin !== (app.openAtLogin === true);
+      app.openAtLogin = openAtLogin;
+      app.keepAwake = keepAwake;
+      app.theme = iPayload.app.theme || "dark";
+      app.checkVersions = iPayload.app.checkVersions !== false;
 
-    settings_file.app.theme = iPayload.app.theme || "dark";
-
-    settings_file.app.startupProjectWindow = {
-      enabled: iPayload.app.startupProjectWindow.enabled,
-      fullscreen: iPayload.app.startupProjectWindow.fullscreen,
-      id: iPayload.app.startupProjectWindow.id,
-      url: iPayload.app.startupProjectWindow.url,
-    };
-
-    await Settings_file.WriteFile(settings_file);
+      settings_file.app.startupProjectWindow = {
+        enabled: iPayload.app.startupProjectWindow.enabled,
+        fullscreen: iPayload.app.startupProjectWindow.fullscreen,
+        id: iPayload.app.startupProjectWindow.id,
+        url: iPayload.app.startupProjectWindow.url,
+      };
+      return changed;
+    });
+    if (changed) setLoginItem(openAtLogin);
+    setKeepAwake(keepAwake);
   }
 
   async set_ServiceSettings(iPayload) {

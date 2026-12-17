@@ -4,7 +4,7 @@
       <v-toolbar flat density="compact">
         <v-toolbar-title>Create Desktop Shortcut</v-toolbar-title>
         <v-spacer />
-        <v-btn icon @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
+        <v-btn icon aria-label="Close" @click="onClose"><v-icon>mdi-close</v-icon></v-btn>
       </v-toolbar>
 
       <v-card-text class="pt-4">
@@ -72,7 +72,7 @@
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" color="grey" :disabled="saving" @click="onClose">Cancel</v-btn>
-        <v-btn color="success" :loading="saving" @click="onCreate">Create Shortcut</v-btn>
+        <v-btn color="success" :disabled="!projectId" :loading="saving" @click="onCreate">Create Shortcut</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -84,6 +84,7 @@ import { notify } from "@/utils/notify.js";
 
 const props = defineProps({
   modelValue: Boolean,
+  projectId: String,
   projectName: {
     type: String,
     default: ""
@@ -114,37 +115,18 @@ const saving = ref(false);
 
 const isWindowMode = computed(() => mode.value === "dashboard" || mode.value === "editor");
 
-const previewArgs = computed(() => {
-  const safeName = String(props.projectName || "").replace(/"/g, '\\"');
-  const parts = [`--project "${safeName}"`];
-
-  if (mode.value === "stop") {
-    parts.push("--stop");
-    return parts.join(" ");
-  }
-
-  if (mode.value === "start") {
-    parts.push("--start");
-    return parts.join(" ");
-  }
-
-  parts.push(`--mode ${mode.value}`);
-  if (autoStart.value) {
-    parts.push("--start");
-  }
-  if (fullscreen.value) {
-    parts.push("--fullscreen true");
-  }
-  return parts.join(" ");
-});
+const previewArgs = computed(() => [
+  `--project "${props.projectId}"`, // The ID stays the same when the project gets a new name.
+  isWindowMode.value ? `--mode ${mode.value}` : `--${mode.value}`,
+  isWindowMode.value && autoStart.value && "--start",
+  isWindowMode.value && fullscreen.value && "--fullscreen true"
+].filter(Boolean).join(" "));
 
 watch(
   () => props.modelValue,
   (val) => {
     visible.value = val;
-    if (val) {
-      resetForm();
-    }
+    if (val) resetForm();
   }
 );
 
@@ -176,12 +158,9 @@ async function onCreate() {
   saving.value = true;
   try {
     const result = await window.api.post("/ctl_project_createShortcut", {
-      projectName: props.projectName,
-      shortcutName: trimmedName,
-      mode: mode.value,
-      start: isWindowMode.value ? autoStart.value : mode.value === "start",
-      fullscreen: isWindowMode.value ? fullscreen.value : false,
-      description: description.value
+      name: trimmedName,
+      args: previewArgs.value,
+      description: description.value.trim() || `Node-RED Desktop - ${props.projectName}`
     });
 
     if (result?.status) {

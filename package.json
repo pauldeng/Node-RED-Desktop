@@ -1,33 +1,43 @@
 {
   "name": "Node-RED-Desktop",
   "private": true,
-  "version": "2.9.0",
+  "version": "2.10.0",
+  "repository": "https://github.com/pauldeng/Node-RED-Desktop",
+  "license": "MIT",
+  "desktopName": "NodeRedDesktop.desktop",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
     "prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "dev": "cross-env NODE_ENV=dev concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "vite build",
+    "test": "vite build --logLevel warn && node --test test/*.test.js",
+    "test:ci": "vite build --logLevel warn && node --test --test-name-pattern=\"^CI: \" test/*.test.js",
+    "coverage": "vite build --logLevel warn --sourcemap --minify false && node -e \"fs.rmSync('build/coverage', { recursive: true, force: true })\" && cross-env NODE_V8_COVERAGE=build/coverage node --test --test-skip-pattern=\"does no work\" test/*.test.js && node test/coverage.js build/coverage",
     "preview": "vite preview",
-    "build64": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=win32 --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(src|installer|bin|public|vite\\.config\\.js|package-lock\\.json|\\.git|\\.vscode|\\.gitignore|\\.gitattributes|\\.npmignore|AGENTS\\.md|README\\.md)\" && xcopy bin build\\NodeRedDesktop-win32-x64\\bin\\ /E /I /Y",
-    "build64linux": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=linux --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=VitorMiao --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(src|installer|bin|public|vite\\.config\\.js|package-lock\\.json|\\.git|\\.vscode|\\.gitignore|\\.gitattributes|\\.npmignore|AGENTS\\.md|README\\.md)\""
+    "trim": "node -e \"fs.globSync('build/*/locales/*.pak').forEach(f => f.endsWith('en-US.pak') || fs.rmSync(f))\"",
+    "build64": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=win32 --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=\"Paul Deng\" --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(\\.|src|test|docs|installer|bin|public|resources|vite\\.config\\.js|package-lock\\.json|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\" --ignore=\"^/node_modules/(?!@node-red/editor-client/).*\\.(map|d\\.[cm]?ts)$\" && npm run trim && xcopy bin build\\NodeRedDesktop-win32-x64\\bin\\ /E /I /Y",
+    "build64linux": "npm run build && electron-packager . NodeRedDesktop --icon=./electron/resources/nodered.ico --platform=linux --arch=x64 --out=build --asar --overwrite --win32metadata.CompanyName=\"Paul Deng\" --win32metadata.ProductName='Node-RED-Desktop' --prune=true --ignore=\"^/(\\.|src|test|docs|installer|bin|public|resources|vite\\.config\\.js|package-lock\\.json|AGENTS\\.md|IMPROVEMENT_PLAN\\.md|README\\.md)\" --ignore=\"^/node_modules/(?!@node-red/editor-client/).*\\.(map|d\\.[cm]?ts)$\" && npm run trim",
+    "package:linux": "npm run build64linux && chmod -R go=u-w build/NodeRedDesktop-linux-x64 && tar -C build -czf build/Node-RED-Desktop-$npm_package_version-linux-x64.tar.gz NodeRedDesktop-linux-x64 && touch build/NodeRedDesktop-linux-x64/resources/linux-package && npx --yes electron-builder@26.18.0 --linux --x64 --prepackaged build/NodeRedDesktop-linux-x64 --config installer/linux.json --publish never"
   },
   "dependencies": {
-    "node-red": "5.0.10"
+    "bcryptjs": "3.0.3",
+    "express": "4.22.3",
+    "node-red": "5.0.11"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
-    "@vitejs/plugin-vue": "6.0.10",
-    "electron": "45.2.3",
-    "concurrently": "10.0.7",
+    "@electron/packager": "20.3.1",
+    "@fontsource/roboto": "5.3.1",
+    "@mdi/font": "7.4.47",
+    "@vitejs/plugin-vue": "6.1.1",
+    "concurrently": "10.1.0",
     "cross-env": "10.1.0",
+    "electron": "45.8.1",
     "unplugin-fonts": "2.1.0",
-    "vite": "8.3.6",
-    "wait-on": "9.5.1",
-    "vue": "3.5.45",
-    "vue-router": "4.6.4",
-    "vuetify": "4.3.2",
-    "@fontsource/roboto": "5.3.0",
-    "@mdi/font": "7.4.47"
+    "vite": "8.4.4",
+    "vue": "3.5.47",
+    "vue-router": "5.7.1",
+    "vuetify": "4.4.1",
+    "wait-on": "9.5.1"
   }
 }

@@ -1,0 +1,58 @@
+{
+  "appId": "io.github.pauldeng.NodeRedDesktop",
+  "productName": "Node-RED-Desktop",
+  "publish": null,
+  "directories": {
+    "output": "build"
+  },
+  "linux": {
+    "target": [
+      "deb",
+      "rpm"
+    ],
+    "executableName": "NodeRedDesktop",
+    "artifactName": "Node-RED-Desktop-${version}-linux-${arch}.${ext}",
+    "vendor": "Paul Deng",
+    "maintainer": "Paul Deng <dengpeng.cn@gmail.com>",
+    "synopsis": "Node-RED as a desktop app",
+    "description": "Runs one or more Node-RED projects on this computer. Node.js and Node-RED are included.",
+    "category": "Development",
+    "icon": "installer/icons",
+    "desktop": {
+      "entry": {
+        "Name": "Node-RED Desktop",
+        "Actions": "Projects;"
+      },
+      "desktopActions": {
+        "Projects": {
+          "Name": "Projects",
+          "Exec": "/opt/Node-RED-Desktop/NodeRedDesktop --show-projects"
+        }
+      }
+    }
+  },
+  "deb": {
+    "packageName": "node-red-desktop",
+    "depends": [
+      "libgtk-3-0",
+      "libnotify4",
+      "libnss3",
+      "libxss1",
+      "libxtst6",
+      "xdg-utils",
+      "libatspi2.0-0",
+      "libuuid1",
+      "libsecret-1-0",
+      "libasound2t64 | libasound2",
+      "libgbm1"
+    ]
+  },
+  "rpm": {
+    "packageName": "node-red-desktop",
+    "afterRemove": "installer/rpm-after-remove.sh",
+    "fpm": [
+      "--directories=/opt/Node-RED-Desktop",
+      "--rpm-rpmbuild-define=_build_id_links none"
+    ]
+  }
+}

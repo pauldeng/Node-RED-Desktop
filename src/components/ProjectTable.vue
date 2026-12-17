@@ -1,9 +1,5 @@
 <template>
   <v-card class="pa-4 project-card">
-    <!-- <v-card-title>
-      
-    </v-card-title> -->
-    <!-- 🔹 BARRA DE AÇÕES -->
     <div class="table-actions">
       <v-btn size="small" class="action-btn" color="grey" prepend-icon="mdi-plus" @click="openNewProject">
         New Project
@@ -11,11 +7,13 @@
     </div>
 
     <div class="table-actions sticky-actions">
-      <v-btn size="small" class="action-btn" color="green" prepend-icon="mdi-play" @click="startSelected()">
+      <v-btn size="small" class="action-btn" color="green" prepend-icon="mdi-play"
+        :disabled="!selectedProjects.length" @click="controlSelected('start')">
         start
       </v-btn>
 
-      <v-btn size="small" class="action-btn" color="red" prepend-icon="mdi-stop" @click="stopSelected()">
+      <v-btn size="small" class="action-btn" color="red" prepend-icon="mdi-stop"
+        :disabled="!selectedProjects.length" @click="controlSelected('stop')">
         stop
       </v-btn>
 
@@ -25,25 +23,17 @@
 
     <div class="table-wrapper">
       <v-data-table
+        v-model="selected"
+        show-select
         :items="projects"
         :headers="headers"
         :search="search"
         :row-props="getRowProps"
         class="elevation-1 fixed-table"
-        item-key="id"
+        item-value="id"
         :items-per-page="-1"
         hide-default-footer
       >
-
-        <!-- ✅ HEADER DO CHECKBOX -->
-        <template #header.select>
-          <v-checkbox :model-value="allSelected" :indeterminate="isIndeterminate" @update:model-value="toggleAll"
-            density="compact" hide-details class="ma-0 pa-0" />
-        </template>
-
-        <template #item.select="{ item }">
-          <v-checkbox v-model="selected" :value="item.id" density="compact" hide-details class="ma-0 pa-0" />
-        </template>
 
         <template #item.name="{ item }">
           <v-chip
@@ -52,7 +42,7 @@
             text-color="white"
             :color="item.projectsStatus.color"
             @mousedown="onNameMouseDown($event, item)"
-            @click="onNameClick($event, item)"
+            @click="onNameClick(item)"
             @contextmenu.prevent="openContextMenu($event, item)"
           >
             <v-icon v-if="item.adminAuth" size="16" class="mr-1 name-icon"
@@ -67,12 +57,31 @@
               title="Telemetry enabled">mdi-chart-line</v-icon>
             {{ item.name }}
           </v-chip>
+          <div class="state text-caption" :class="`text-${item.projectsStatus.color}`">{{ item.projectsStatus.text }}</div>
         </template>
 
         <template #item.description="{ item }">
-          <span :title="item.description">
-            {{ formatDescription(item.description) }}
-          </span>
+          <div class="text-truncate" :title="item.description">{{ item.description }}</div>
+          <div v-if="item.projectsStatus.lastError" class="reason text-caption text-error" :title="item.projectsStatus.lastError">
+            {{ item.projectsStatus.lastError }}
+          </div>
+        </template>
+
+        <template #item.actions="{ item }">
+          <div class="row-actions">
+            <v-btn size="small" variant="tonal" prepend-icon="mdi-monitor"
+              :disabled="item.projectsStatus.text !== 'running'" @click="openProjectAction('open_editor', item)">
+              Open editor
+            </v-btn>
+            <v-btn v-if="['stopped', 'failed'].includes(item.projectsStatus.text)" size="small" class="row-toggle" color="green"
+              prepend-icon="mdi-play" @click="controlWorker('start', item)">
+              Start
+            </v-btn>
+            <v-btn v-else size="small" class="row-toggle" color="red" prepend-icon="mdi-stop"
+              :disabled="item.projectsStatus.text === 'stopping'" @click="controlWorker('stop', item)">
+              Stop
+            </v-btn>
+          </div>
         </template>
 
       </v-data-table>
@@ -80,11 +89,9 @@
 
   </v-card>
 
-  <!-- Dialog de edição -->
   <ProjectDialog v-model:model-value="dialog" :project="selectedProject" :title="dialogTitle"
-    :submitLabel="dialogSubmitLabel" :readonlyName="false" :submitType="dialogSubmitType" @save="onDialogSave" />
+    :submitLabel="dialogSubmitLabel" :submitType="dialogSubmitType" @delete="confirmDelete(selectedProject)" />
 
-  <!-- Menu de contexto -->
   <ProjectContextMenu
     v-model="contextMenuVisible"
     :x="contextMenuX"
@@ -93,15 +100,21 @@
     @action="handleContextMenuAction"
   />
 
-  <!-- Modal de confirmação de exclusão -->
-  <v-dialog v-model="deleteDialog" max-width="420">
+  <v-dialog v-model="deleteDialog" max-width="520">
     <v-card class="pa-4">
       <v-card-title class="text-h6 font-weight-bold">
         Confirm Deletion
       </v-card-title>
       <v-card-text>
-        Are you sure you want to delete the project
-        <strong>{{ selectedToDelete?.name }}</strong>?
+        <p>Are you sure you want to delete the project <strong>{{ selectedToDelete?.name }}</strong>?</p>
+        <p v-if="selectedToDelete?.gitFolder" class="mt-3">
+          Your Git folder and its flows stay: {{ selectedToDelete.gitFolder }}. This deletes only the other files of the project. You cannot undo this. The folder is:
+        </p>
+        <p v-else class="mt-3">This also deletes all its files and flows. You cannot undo this. The folder is:</p>
+        <p class="delete-folder">{{ selectedToDelete?.settings.userDir }}</p>
+        <p v-if="!selectedToDelete?.gitFolder && selectedToDelete?.settings.editorTheme?.projects?.enabled" class="mt-3">
+          It contains the Git clones that you made in the editor, with the work that you did not push.
+        </p>
       </v-card-text>
       <v-card-actions class="justify-end">
         <v-btn color="grey" @click="deleteDialog = false">
@@ -114,7 +127,7 @@
     </v-card>
   </v-dialog>
 
-  <!-- 🔹 FLOATING DRAG PREVIEW GHOST -->
+  <!-- The name that follows the mouse during a drag -->
   <div
     v-if="isDragging && draggedItem"
     class="drag-preview-ghost"
@@ -134,19 +147,22 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
+import { notify } from "@/utils/notify.js";
+import { controlWorker, workerStatus } from "@/utils/worker.js";
 import ProjectDialog from "@/components/ProjectDialog.vue";
 import ProjectContextMenu from "@/components/ProjectContextMenu.vue";
 
 const headers = [
-  { title: "", key: "select", sortable: false, width: "48px" },
   { title: "Name", key: "name" },
-  { title: "Description", key: "description" },
+  { title: "Description", key: "description", width: "100%", cellProps: { class: "description-cell" } },
   { title: "Port", key: "uiPort" },
+  { title: "", key: "actions", sortable: false },
 ];
 
 var projects = ref([]);
 const selected = ref([]);
+const selectedProjects = computed(() => projects.value.filter(p => selected.value.includes(p.id)));
 const search = ref("");
 // ---------- DRAG & DROP REORDERING ----------
 const isDragging = ref(false);
@@ -156,18 +172,11 @@ const dragMouseX = ref(0);
 const dragMouseY = ref(0);
 let activeDragCleanup = null;
 
-function getRowProps(data) {
-  const item = data?.item?.raw ?? data?.item ?? data;
-  const isDragged = draggedItem.value && item && draggedItem.value.id === item.id;
-  const isOver = dragOverItem.value && item && dragOverItem.value.id === item.id;
-
+function getRowProps({ item }) {
+  const { id } = item;
   return {
-    "data-project-id": String(item?.id),
-    class: {
-      "draggable-row": true,
-      "is-dragging": !!isDragged,
-      "drag-over-row": !!(isOver && !isDragged),
-    }
+    "data-project-id": id,
+    class: { "is-dragging": draggedItem.value?.id === id, "drag-over-row": dragOverItem.value?.id === id }
   };
 }
 
@@ -176,27 +185,15 @@ function onNameMouseDown(event, item) {
 
   const startX = event.clientX;
   const startY = event.clientY;
-  let hasMoved = false;
-  let isCancelled = false;
-
   function onKeyDown(e) {
-    if (e.key === "Escape" || e.key === "Esc") {
-      isCancelled = true;
-      cleanup();
-    }
+    if (e.key === "Escape") cleanup();
   }
 
   function onMouseMove(e) {
-    if (isCancelled) return;
-
     dragMouseX.value = e.clientX;
     dragMouseY.value = e.clientY;
 
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-
-    if (!hasMoved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
-      hasMoved = true;
+    if (!isDragging.value && Math.max(Math.abs(e.clientX - startX), Math.abs(e.clientY - startY)) > 3) {
       isDragging.value = true;
       draggedItem.value = item;
       document.body.style.userSelect = "none";
@@ -205,17 +202,9 @@ function onNameMouseDown(event, item) {
 
     if (isDragging.value) {
       // Find element under cursor
-      const element = document.elementFromPoint(e.clientX, e.clientY);
-      if (element) {
-        const row = element.closest("tr");
-        if (row && row.dataset && row.dataset.projectId) {
-          const targetId = row.dataset.projectId;
-          const found = projects.value.find(p => String(p.id) === String(targetId));
-          if (found && found.id !== item.id) {
-            dragOverItem.value = found;
-          }
-        }
-      }
+      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest("tr[data-project-id]");
+      const found = projects.value.find(p => p.id === row?.dataset.projectId);
+      if (found && found.id !== item.id) dragOverItem.value = found;
 
       // Auto-scroll when cursor is near top/bottom edge of window
       const threshold = 90;
@@ -246,20 +235,10 @@ function onNameMouseDown(event, item) {
   }
 
   function onMouseUp() {
-    if (isCancelled) {
-      cleanup();
-      return;
+    if (dragOverItem.value) {
+      const index = target => projects.value.findIndex(p => p.id === target.id);
+      moveProject(index(item), index(dragOverItem.value));
     }
-
-    if (isDragging.value && dragOverItem.value && item) {
-      const fromIndex = projects.value.findIndex(p => p.id === item.id);
-      const toIndex = projects.value.findIndex(p => p.id === dragOverItem.value.id);
-
-      if (fromIndex !== -1 && toIndex !== -1 && fromIndex !== toIndex) {
-        moveProject(fromIndex, toIndex);
-      }
-    }
-
     cleanup();
   }
 
@@ -269,7 +248,7 @@ function onNameMouseDown(event, item) {
   window.addEventListener("keydown", onKeyDown);
 }
 
-function onNameClick(event, item) {
+function onNameClick(item) {
   if (isDragging.value) return;
   openEditDialog(item);
 }
@@ -281,37 +260,25 @@ async function moveProject(fromIndex, toIndex) {
 
   projects.value = updatedProjects;
 
-  const orderedIds = updatedProjects.map(p => p.id);
-  try {
-    const res = await window.api.put("/ctl_project_reorderProjects", { orderedIds });
-    if (res && res.status === false) {
-      console.error("Failed to reorder projects:", res.message);
-    }
-  } catch (err) {
-    console.error("Error calling reorder API:", err);
-  }
+  const result = await window.api.put("/ctl_project_reorderProjects", { orderedIds: updatedProjects.map(p => p.id) });
+  if (!result.status) notify.error(result.message);
+  lastTable = ""; // show the saved order, also if the save failed
 }
 
 let renderTimer = null;
 
-onMounted(async () => {
+onMounted(() => {
   renderTable();
-  renderTimer = setInterval(() => {
-    renderTable();
-  }, 1000);
+  renderTimer = setInterval(renderTable, 1000);
+  document.addEventListener("visibilitychange", renderTable);
 });
 
 onUnmounted(() => {
-  if (renderTimer) {
-    clearInterval(renderTimer);
-    renderTimer = null;
-  }
-  if (activeDragCleanup) {
-    activeDragCleanup();
-  }
+  document.removeEventListener("visibilitychange", renderTable);
+  clearInterval(renderTimer);
+  activeDragCleanup?.();
 });
 
-// ---------- CONTROLE DO DELETE MODAL ----------
 const deleteDialog = ref(false);
 const selectedToDelete = ref(null);
 
@@ -320,32 +287,43 @@ function confirmDelete(item) {
   deleteDialog.value = true;
 }
 
-function confirmDeleteYes() {
-  if (!selectedToDelete.value) return;
-  deleteProject(selectedToDelete.value);
+async function confirmDeleteYes() {
+  const { id } = selectedToDelete.value;
+  dialog.value = false;
   deleteDialog.value = false;
-  selectedToDelete.value = null;
+  const result = await window.api.delete("/ctl_project_deleteProject", { id });
+  if (!result.status) notify.error(result.message);
 }
-// ------------------------------------------------
+
+let refreshing = false;
+let lastTable = "";
 
 async function renderTable() {
-  if (isDragging.value) return;
+  if (refreshing || isDragging.value || document.hidden) return;
+  refreshing = true;
+  try {
+    const [{ projects: list }, statuses] = await Promise.all([
+      window.api.get("/checkSettings"),
+      window.api.get("/ctl_project_getStatus"),
+    ]);
+    for (const project of list) {
+      // Without CPU and RAM: they change each second, and only the dialog shows them.
+      const { text, color, lastError } = workerStatus(statuses, project.id);
+      project.projectsStatus = { text, color, lastError };
+    }
 
-  const payload = await window.api.get("/checkSettings");
-  let payloadStatusProjects = await window.api.get("/ctl_project_getStatus");
-
-  for (let index = 0; index < payload.projects.length; index++) {
-    let data = payload.projects[index];
-    const resultado = payloadStatusProjects.find(item => item.name === data.name);
-    payload.projects[index]["projectsStatus"] = getStatusData(data.name, resultado);
+    // Only a change makes the table again.
+    const table = JSON.stringify(list);
+    if (table === lastTable) return;
+    lastTable = table;
+    projects.value = list;
+  } finally {
+    refreshing = false;
   }
-
-
-
-  projects.value = payload.projects;
 }
 
 const dialog = ref(false);
+watch(dialog, (open) => { if (!open) renderTable(); }); // a project that opens again shows what was saved
 const selectedProject = ref(null);
 
 const dialogTitle = ref("Update");
@@ -361,49 +339,10 @@ function openEditDialog(item) {
 }
 
 function openNewProject() {
-
-
-  let projecs_length = projects.value.length
-  let uiPort = 1880 + projecs_length
-
-  selectedProject.value = {
-    id: null,
-    name: `Project${projecs_length}`,
-    uiPort: uiPort,
-    autoStart: false,
-    UrlAdmin: `http://localhost:${uiPort}/red/admin`,
-    UrlDashboard: `http://localhost:${uiPort}/red/admin`,
-    adminAuth: false,
-    settings: {
-      flowFile: 'flows.json',
-      httpAdminRoot: '/red/admin',
-      httpNodeRoot: '/',
-      uiPort: uiPort,
-      ui: { path: '/' },
-      editorTheme: {
-        page: { title: `Project${projecs_length}` },
-        projects: { enabled: false },
-        tours: true,
-      },
-      userDir: '',
-      StaticPatch: '',
-      functionGlobalContext: {},
-      adminAuth: {
-        type: "credentials",
-        users: [
-          {
-            username: "",
-            password: "",
-            permissions: "*"
-          }
-        ]
-      },
-      StaticFolder: 'static',
-
-      https: { enabled: false, key: '', cert: '' },
-      telemetry: { enabled: false, updateNotification: false },
-    },
-  };
+  const number = projects.value.length;
+  const uiPort = 1880 + number;
+  const url = `http://localhost:${uiPort}/red/admin`;
+  selectedProject.value = { name: `Project${number}`, uiPort, UrlAdmin: url, UrlDashboard: url };
 
   dialogTitle.value = "New project";
   dialogSubmitLabel.value = "Save";
@@ -411,101 +350,10 @@ function openNewProject() {
   dialog.value = true;
 }
 
-function getStatusData(iName, iPayload) {
-  if (!iPayload) {
-    return {
-      name: iName,
-      text: "stopped",
-      color: "red",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  if (iPayload.pid == null) {
-    return {
-      name: iName,
-      text: "starting",
-      color: "light-green",
-      pid: null,
-      ramBytes: null,
-      cpuPercent: null,
-      diskReadBytesPerSec: null,
-      diskWriteBytesPerSec: null
-    };
-  }
-
-  return {
-    name: iName,
-    text: "running",
-    color: "green",
-    pid: iPayload.pid,
-    ramBytes: iPayload.rssBytes ?? null,
-    cpuPercent: iPayload.cpuPercent ?? null,
-    diskReadBytesPerSec: iPayload.diskReadBytesPerSec ?? null,
-    diskWriteBytesPerSec: iPayload.diskWriteBytesPerSec ?? null
-  };
+function controlSelected(action) {
+  for (const project of selectedProjects.value) controlWorker(action, project);
 }
 
-function onDialogSave(updated) {
-  if (updated.id == null) {
-    const maxId = projects.value.reduce((acc, p) => Math.max(acc, p.id ?? 0), 0);
-    updated.id = maxId + 1;
-    projects.value.push({ ...updated });
-  } else {
-    const idx = projects.value.findIndex((p) => p.id === updated.id);
-    if (idx !== -1) {
-      projects.value[idx] = { ...projects.value[idx], ...updated };
-    }
-  }
-  dialog.value = false;
-}
-
-function startSelected() {
-  const selectedProjects = projects.value.filter(p =>
-    selected.value.includes(p.id)
-  )
-
-  selectedProjects.forEach(element => {
-    startProject(element)
-  });
-}
-
-function stopSelected() {
-  const selectedProjects = projects.value.filter(p =>
-    selected.value.includes(p.id)
-  )
-
-  selectedProjects.forEach(element => {
-    stopProject(element)
-  });
-}
-
-function startProject(item) {
-
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_startWoker", data);
-}
-
-function stopProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_stopWoker", data);
-}
-
-function deleteProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.delete("/ctl_project_deleteProject", data);
-}
-
-
-// ---------- CONTROLE DO CONTEXT MENU ----------
 const contextMenuVisible = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
@@ -520,62 +368,14 @@ function openContextMenu(event, item) {
 }
 
 function handleContextMenuAction({ action, project }) {
-  if (!project) return;
-  switch (action) {
-    case "start":
-      startProject(project);
-      break;
-    case "stop":
-      stopProject(project);
-      break;
-    case "restart":
-      restartProject(project);
-      break;
-    case "open_editor":
-      openProjectAction("open_editor", project);
-      break;
-    case "open_dashboard":
-      openProjectAction("open_dashboard", project);
-      break;
-    case "open_folder":
-      openProjectAction("open_folder", project);
-      break;
-    case "delete":
-      confirmDelete(project);
-      break;
-  }
+  if (action === "delete") confirmDelete(project);
+  else if (["start", "stop", "restart"].includes(action)) controlWorker(action, project);
+  else openProjectAction(action, project);
 }
 
-function restartProject(item) {
-  const idx = projects.value.findIndex((p) => p.id === item.id);
-  if (idx === -1) return;
-  const data = { id: projects.value[idx].id, name: projects.value[idx].name };
-  window.api.post("/ctl_project_restartWoker", data);
+function openProjectAction(action, { id }) {
+  window.api.post("/ctl_project_windows_openEditor", { action, id });
 }
-
-function openProjectAction(action, item) {
-  const payload = {
-    action,
-    id: item.id,
-    fullscreen: false,
-  };
-  window.api.post("/ctl_project_windows_openEditor", payload);
-}
-
-function formatDescription(desc) {
-  if (!desc) return "";
-  return desc.length > 20 ? desc.slice(0, 20) + "..." : desc;
-}
-
-//checkbox
-function toggleAll(value) {
-  if (value) {
-    selected.value = projects.value.map(p => p.id)
-  } else {
-    selected.value = []
-  }
-}
-
 </script>
 
 <style scoped>
@@ -584,13 +384,35 @@ function toggleAll(value) {
   width: 100%;
 }
 
-.fixed-table table {
-  border-collapse: separate !important;
-  border-spacing: 0 8px !important;
-  min-width: 950px;
-  width: 950px;
-  table-layout: fixed;
-  white-space: nowrap;
+/* The column takes the remaining width, and its text does not make it wider. */
+:deep(.description-cell) {
+  max-width: 0;
+}
+
+.state {
+  text-transform: capitalize;
+}
+
+.reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.row-toggle {
+  width: 88px;
+}
+
+.delete-folder {
+  overflow-wrap: anywhere;
+  font-family: monospace;
 }
 
 .name-chip {
@@ -600,12 +422,6 @@ function toggleAll(value) {
 
 .name-chip:active {
   cursor: grabbing;
-}
-
-.btn-small {
-  padding: 4px 8px !important;
-  font-size: 12px !important;
-  min-width: 50px !important;
 }
 
 .action-btn {
@@ -642,10 +458,6 @@ function toggleAll(value) {
   padding-bottom: 12px;
   margin-top: -12px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-.draggable-row {
-  transition: background-color 0.15s ease, border 0.15s ease;
 }
 
 :deep(tr.is-dragging) {

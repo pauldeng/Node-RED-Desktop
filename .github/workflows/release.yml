@@ -1,0 +1,61 @@
+# Push a version tag, for example v2.10.0, to make a draft release.
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  linux:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y rpm
+      - run: npm run package:linux
+      - name: The package folder must be public
+        run: dpkg-deb -c build/*.deb | grep -E '^drwxr-xr-x .* \./opt/Node-RED-Desktop/$'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            build/*.deb
+            build/*.rpm
+            build/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [test, linux]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tag must agree with package.json
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run build64
+      - run: Compress-Archive build/NodeRedDesktop-win32-x64 "Node-RED-Desktop-$env:GITHUB_REF_NAME-win-x64.zip"
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: linux
+      - name: Make the draft release
+        run: gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title $env:GITHUB_REF_NAME --notes-file .github/release-notes.md (Get-Item Node-RED-Desktop-*.zip, linux/*)
+        env:
+          GH_TOKEN: ${{ github.token }}

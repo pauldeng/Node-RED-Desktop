@@ -1,33 +1,71 @@
 // Settings_file.js
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'path';
 import { app } from 'electron';
 import Logger from './Logger.js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { isIn } from './ProjectTransfer.js';
+import { baseFolder } from './folders.js';
 
-const diretorioExecucao = path.dirname(app.getPath('exe'));
+// Paths in the base folder are saved relative to it, so that the user can move the folder.
+export function saveRelativePaths(settings) {
+  const relative = file => file && isIn(baseFolder, path.resolve(baseFolder, file))
+    ? path.relative(baseFolder, path.resolve(baseFolder, file)) || '.'
+    : file;
+  settings.StaticFolder = relative(settings.StaticFolder);
+  settings.fileWorkingDirectory = relative(settings.fileWorkingDirectory);
+  if (settings.https) Object.assign(settings.https, { key: relative(settings.https.key), cert: relative(settings.https.cert) });
+}
 
 // Caminho para o arquivo JSON na raiz do projeto
-const filePath = path.join(diretorioExecucao, 'Node-RED', 'settings.json');
+const filePath = path.join(baseFolder, 'Node-RED', 'settings.json');
 
 // Patch node-red exe
-const NodeRedPath = path.join(diretorioExecucao, 'Node-RED', 'main');
+const NodeRedPath = path.join(baseFolder, 'Node-RED', 'main');
 
 // static http
-const StaticPatch = path.join(diretorioExecucao, 'Node-RED', 'static');
+const StaticPatch = path.join(baseFolder, 'Node-RED', 'static');
+
+const backupPath = `${filePath}.bak`;
+const damagedPath = `${filePath}.damaged`;
+
+// Antivirus or backup software can lock a file for a moment on Windows.
+async function retryLocked(fn) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (i === 10 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+}
+
+// A power failure leaves the old file or the new file, never a part of one.
+export async function replaceFile(file, content) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temp, content, { flag: 'wx', flush: true });
+    await retryLocked(() => fs.rename(temp, file));
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function readSettings(file) {
+  const settings = JSON.parse(await retryLocked(() => fs.readFile(file, 'utf8')));
+  if (!settings?.app || !Array.isArray(settings.projects)) throw new SyntaxError('The content is not complete.');
+  return settings;
+}
 
 class Settings_file {
   #cachedSettings = null;
+  #queue = Promise.resolve();
 
   async initCheckFile() {
-    // check file exist
-    const checkFile = await this.checkFile(filePath);
-
-    if (checkFile === false) {
-      await this.#Creat_file();
-    }
-
-    // Check Patch projects
+    // Check Patch projects (getFile creates the file if it is missing)
     await this.writePatchProject();
   }
 
@@ -39,119 +77,92 @@ class Settings_file {
       const project_name = element.name;
       const staticFolder = element.settings.StaticFolder;
 
-      const projectPath = path.join(diretorioExecucao, 'Node-RED', project_name);
-      const staticPath = path.resolve(diretorioExecucao, staticFolder || 'static');
+      const projectPath = path.join(baseFolder, 'Node-RED', project_name);
+      const staticPath = path.resolve(baseFolder, staticFolder || 'static');
 
       element.settings.userDir = projectPath;
       element.settings.StaticPatch = staticPath;
+      saveRelativePaths(element.settings);
     });
 
     await this.WriteFile(settings_file);
   }
 
+  // Change settings.json: changes run one at a time on a fresh copy, and a failed save throws.
+  // Do not call update() from inside fn: it would wait for itself.
+  update(fn) {
+    const run = this.#queue.then(async () => {
+      const settings = await this.getFile();
+      const result = await fn(settings);
+      if (!await this.WriteFile(settings)) throw new Error('Could not save settings.json.');
+      return result;
+    });
+    this.#queue = run.catch(() => {});
+    return run;
+  }
+
   async WriteFile(iPayload) {
     try {
       const ContentJson = JSON.stringify(iPayload, null, 2);
-      await fs.writeFile(filePath, ContentJson);
+      await replaceFile(filePath, ContentJson);
       this.#cachedSettings = iPayload;
+      await replaceFile(backupPath, ContentJson).catch(error => Logger.error(`Could not save ${backupPath}: ${error}`));
       return true;
     } catch (error) {
-      Logger.error("error write ", error);
+      Logger.error(`Could not save ${filePath}: ${error}`);
       return false;
     }
   }
 
   async getFile() {
-    try {
-      const data = await fs.readFile(filePath, { encoding: 'utf8' });
-      const result = JSON.parse(data);
+    const result = await readSettings(filePath).catch(error => this.#recover(error));
 
-      let modified = false;
-      if (result && result.service) {
-        if (!result.app) result.app = {};
-        result.app.service = result.service;
-        delete result.service;
-        modified = true;
-      }
-
-      if (modified) {
-        await this.WriteFile(result);
-      }
-
-      this.#cachedSettings = result;
-      return result
-    } catch (err) {
-      Logger.info("create default settings.json: " + err);
-      const exists = await this.checkFile(filePath);
-
-      if (exists === true) {
-        return true;
-      } else {
-        await this.#Creat_file();
-        const data = await fs.readFile(filePath, { encoding: 'utf8' });
-
-        let file = JSON.parse(data);
-        this.#cachedSettings = file;
-        return file
-      }
+    if (result.service) {
+      result.app.service = result.service;
+      delete result.service;
+      await this.WriteFile(result);
     }
+
+    this.#cachedSettings = result;
+    return result;
   }
 
-  isProjectUrl(urlString) {
-    if (!urlString || typeof urlString !== 'string') return false;
-    try {
-      const parsed = new URL(urlString);
-      const hostname = parsed.hostname.toLowerCase();
-      const port = parsed.port;
+  // settings.json is missing or damaged: use the last good save. The next save repairs the file.
+  async #recover(error) {
+    const missing = error.code === 'ENOENT';
+    if (!missing && !(error instanceof SyntaxError)) throw error;
 
-      if (
-        hostname === 'localhost' ||
-        hostname === '127.0.0.1' ||
-        hostname === '::1' ||
-        hostname === '[::1]' ||
-        hostname.endsWith('.localhost') ||
-        hostname.endsWith('.local')
-      ) {
-        return true;
-      }
+    const backup = await readSettings(backupPath).catch(backupError => {
+      if (backupError.code !== 'ENOENT' && !(backupError instanceof SyntaxError)) throw backupError;
+      return null;
+    });
 
-      // Private IPv4 ranges (RFC 1918)
-      if (/^(127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(192\.168\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(10\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-      if (/^(172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/.test(hostname)) return true;
-
-      if (this.#cachedSettings?.projects && Array.isArray(this.#cachedSettings.projects)) {
-        return this.#cachedSettings.projects.some((p) => {
-          try {
-            const adminUrl = p.UrlAdmin ? new URL(p.UrlAdmin) : null;
-            const dashUrl = p.UrlDashboard ? new URL(p.UrlDashboard) : null;
-            const defaultPort = parsed.protocol === 'https:' ? '443' : '80';
-            const reqPort = port || defaultPort;
-
-            const matchAdmin =
-              adminUrl &&
-              adminUrl.hostname.toLowerCase() === hostname &&
-              (adminUrl.port || (adminUrl.protocol === 'https:' ? '443' : '80')) === reqPort;
-
-            const matchDash =
-              dashUrl &&
-              dashUrl.hostname.toLowerCase() === hostname &&
-              (dashUrl.port || (dashUrl.protocol === 'https:' ? '443' : '80')) === reqPort;
-
-            return Boolean(matchAdmin || matchDash);
-          } catch {
-            return false;
-          }
-        });
-      }
-    } catch {
-      return false;
+    if (backup) {
+      Logger.error(`${filePath} is ${missing ? 'missing' : 'damaged'}. The app uses ${backupPath}.`);
+      if (!missing) await fs.copyFile(filePath, damagedPath).catch(copyError => Logger.error(`Could not save ${damagedPath}: ${copyError}`));
+      return backup;
     }
-    return false;
+
+    if (!missing) throw new Error(`${filePath} is damaged and there is no good copy of it. ${error.message}`);
+
+    Logger.info("create default settings.json");
+    await this.#Creat_file();
+    return readSettings(filePath);
   }
 
+  // Trust this PC, or exactly the certificate that a project is configured to use.
+  trustsCertificate(url, { data }) {
+    const { hostname } = new URL(url);
+    if (/^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(hostname)) return true;
 
+    return this.#cachedSettings.projects.some(({ settings: { https } }) => {
+      try {
+        return https?.enabled === true && new X509Certificate(readFileSync(path.resolve(baseFolder, https.cert))).raw.equals(new X509Certificate(data).raw);
+      } catch {
+        return false; // a certificate that cannot be read
+      }
+    });
+  }
 
   async Createfolder(ipatch) {
     try {
@@ -164,20 +175,14 @@ class Settings_file {
 
   async deleteFolder(ipatch) {
     try {
+      // Remove the links to Git folders first: the delete must never go into a folder of the user.
+      const links = (await fs.readdir(path.join(ipatch, 'projects'), { withFileTypes: true }).catch(() => [])).filter(entry => entry.isSymbolicLink());
+      for (const link of links) await fs.unlink(path.join(ipatch, 'projects', link.name));
       await fs.rm(ipatch, { recursive: true, force: true });
       return { status: true };
     } catch (err) {
       Logger.error(err);
       return { status: false };
-    }
-  }
-
-  async checkFile(iSettingsFile) {
-    try {
-      await fs.access(iSettingsFile); // se não lançar erro, o arquivo existe
-      return true;
-    } catch {
-      return false;
     }
   }
 
@@ -232,6 +237,7 @@ class Settings_file {
               httpAdminRoot: "/red/admin",
               httpNodeRoot: "/",
               uiPort: 1880,
+              uiHost: "127.0.0.1",
               ui: {
                 path: "/"
               },
@@ -245,6 +251,7 @@ class Settings_file {
                 tours: true
               },
               userDir: NodeRedPath,
+              fileWorkingDirectory: path.join(baseFolder, 'Node-RED', 'Main'),
               StaticPatch: StaticPatch,
               functionGlobalContext: {},
               adminAuth: null,
@@ -271,10 +278,7 @@ class Settings_file {
       // Cria o diretório (e subpastas) caso não exista
       await fs.mkdir(NodeRedPath, { recursive: true });
 
-      // Write file
-      const ContentJson = JSON.stringify(content, null, 2);
-      await fs.writeFile(filePath, ContentJson);
-      return true;
+      return await this.WriteFile(content);
     } catch (err) {
       Logger.error(err);
       return false;

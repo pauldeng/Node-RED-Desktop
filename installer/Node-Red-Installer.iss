@@ -6,8 +6,8 @@
 #define MyBuildDir AddBackslash(SourcePath) + "..\build\NodeRedDesktop-win32-x64"
 ; Read the packaged executable version, which electron-packager sets from package.json.
 #define MyAppVersion GetVersionNumbersString(MyBuildDir + "\" + MyAppExeName)
-#define MyAppPublisher "vitor miao"
-#define MyAppURL "https://vitormiao.com/"
+#define MyAppPublisher "Paul Deng"
+#define MyAppURL "https://github.com/pauldeng/Node-RED-Desktop"
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
@@ -40,6 +40,8 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+; Versions up to 2.9.0 told the uninstaller to delete all projects. "append" would keep that rule after an upgrade.
+UninstallLogMode=overwrite
 
 
 
@@ -51,7 +53,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#MyBuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Node-RED holds the projects and settings of a build that was started.
+Source: "{#MyBuildDir}\*"; Excludes: "\Node-RED\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Registry]
@@ -61,5 +64,3 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; 
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}\*"

@@ -8,7 +8,8 @@ import CommandLineService from "../commandLine/CommandLineService.js";
 import ChildProcessManagerRED from "../childProcess/ChildProcessManagerRED.js";
 import Logger from "../Logger.js";
 
-export default async function () {
+// started: a promise for the function that opens the manager window. A second start waits for it, because the paths in settings.json can be old until then.
+export default function (started) {
   const gotTheLock = app.requestSingleInstanceLock({ argv: process.argv });
 
   if (!gotTheLock) {
@@ -18,6 +19,7 @@ export default async function () {
   }
 
   app.on("second-instance", async (event, argv, workingDirectory, additionalData) => {
+    const openManager = await started;
     Logger.info("Second instance event triggered");
     const argsToUse = (additionalData && Array.isArray(additionalData.argv)) ? additionalData.argv : argv;
 
@@ -30,13 +32,11 @@ export default async function () {
       }
     }
 
+    // Some Linux desktops show no tray icon. A new start is then the only way to the projects and to Quit.
+    if (process.platform === "linux") return openManager("projects");
+
     // 2. Se clicado apenas no .exe (sem parâmetros de projeto):
-    // Filtra janelas de usuário reais (exclui janelas destruídas e offscreen como top.icons)
-    const userWindows = BrowserWindow.getAllWindows().filter(win => {
-      if (!win || win.isDestroyed()) return false;
-      const isOffscreen = win.webContents?.isOffscreen?.() ?? false;
-      return !isOffscreen;
-    });
+    const userWindows = BrowserWindow.getAllWindows();
 
     if (userWindows.length > 0) {
       // Já existe uma janela aberta: restaura e foca
@@ -53,14 +53,13 @@ export default async function () {
       const settings = await Settings_file.getFile();
       const startup = settings.app?.startupProjectWindow;
 
-      if (startup?.enabled && startup.url) {
-        if (startup.id) {
-          const project = settings.projects?.find(p => p.id === startup.id);
-          if (project) {
-            await ChildProcessManagerRED.starWorker(project.id, project.name);
-          }
-        }
+      const project = settings.projects.find(p => p.id === startup?.id);
+
+      if (startup?.enabled && startup.url && (project || !startup.id)) {
+        if (project) await ChildProcessManagerRED.starWorker(project.id);
         ElectronWindow.BrowserWindowURL(startup.url, startup.fullscreen);
+      } else {
+        openManager("projects");
       }
     }
   });

@@ -1,11 +1,11 @@
 <template>
   <div class="project-dialog-preview-panel">
-    <v-alert v-if="!url" type="warning" density="compact" class="mb-2">
-      {{ missingUrlMessage }}
+    <v-alert v-if="!isWebUrl" type="warning" density="compact" style="flex: none">
+      This address is not an http or https address: {{ url || "(empty)" }}
     </v-alert>
 
     <iframe
-      v-if="url"
+      v-else
       class="project-dialog-preview-iframe"
       :src="url"
       :title="frameTitle"
@@ -28,11 +28,7 @@ const props = defineProps({
 });
 
 const isEditor = computed(() => props.panelType === "editor");
-const missingUrlMessage = computed(() =>
-  isEditor.value
-    ? "URL do editor nao cadastrada para este projeto."
-    : "URL do dashboard nao cadastrada para este projeto."
-);
+const isWebUrl = computed(() => /^https?:\/\//i.test(props.url));
 const frameTitle = computed(() => (isEditor.value ? "Node-RED Editor" : "Node-RED Dashboard"));
 </script>
 

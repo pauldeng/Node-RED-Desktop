@@ -3,7 +3,7 @@
     <v-card class="pa-4 project-card">
     <div class="transfer-hint mb-4">Archives contain project files and selected settings. Stop projects before replacing them. Changes to redundancy and service settings require an application restart or service reinstallation to take effect.</div>
     <v-alert v-if="skippedLinks.length" type="warning" variant="tonal" class="mb-4" closable @click:close="skippedLinks = []">
-      Export completed. Circular links were skipped and will not be restored:
+      Export completed. Links to Git folders and circular links were skipped and will not be restored:
       <ul class="ml-6"><li v-for="link in skippedLinks" :key="link">{{ link }}</li></ul>
     </v-alert>
     <div class="table-actions">
@@ -21,7 +21,7 @@
         <v-toolbar flat density="compact">
           <v-toolbar-title>Export projects and settings</v-toolbar-title>
           <v-spacer />
-          <v-btn icon :disabled="busy" @click="exportDialog = false"><v-icon>mdi-close</v-icon></v-btn>
+          <v-btn icon aria-label="Close" :disabled="busy" @click="exportDialog = false"><v-icon>mdi-close</v-icon></v-btn>
         </v-toolbar>
         <v-card-text class="transfer-dialog-body">
           <h3>Projects</h3>
@@ -41,7 +41,7 @@
         <v-toolbar flat density="compact">
           <v-toolbar-title>Review import</v-toolbar-title>
           <v-spacer />
-          <v-btn icon :disabled="busy" @click="importDialog = false"><v-icon>mdi-close</v-icon></v-btn>
+          <v-btn icon aria-label="Close" :disabled="busy" @click="importDialog = false"><v-icon>mdi-close</v-icon></v-btn>
         </v-toolbar>
         <v-card-text v-if="preview" class="transfer-dialog-body">
           <v-alert type="warning" variant="tonal" class="mb-4">Selected conflicts replace the listed projects and their complete folders, or the complete configuration section. Review before importing.</v-alert>
@@ -50,6 +50,8 @@
           <div v-for="project in preview.projects" :key="project.id" class="review-item">
             <v-checkbox v-model="importSelection.projects" :value="project.id" :label="project.name + (project.conflict ? ' — replaces existing project' : ' — new project')" hide-details density="compact" />
             <p v-if="project.conflict" class="text-warning ml-9">Will replace: {{ project.existing.map(p => p.name + ' (' + p.id + ')').join(', ') }}</p>
+            <p v-if="project.outside.length" class="text-warning ml-9">Uses files or folders outside the app folder: {{ project.outside.join(', ') }}</p>
+            <p v-if="project.incoming.settings.uiHost !== '127.0.0.1'" class="text-warning ml-9">Other devices on your network can connect to this project.</p>
             <v-expansion-panels class="mt-2"><v-expansion-panel title="Compare project settings"><v-expansion-panel-text><div class="comparison"><div><strong>Current</strong><pre>{{ pretty(project.existing) }}</pre></div><div><strong>Archive</strong><pre>{{ pretty(project.incoming) }}</pre></div></div></v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
           </div>
           <v-divider class="my-5" />
@@ -90,7 +92,7 @@ async function exportArchive() {
   Object.assign(progress, { operation: 'export', percent: 0, stage: 'Preparing export' });
   skippedLinks.value = [];
   busy.value = true;
-  try { const result = await window.api.post('/transfer/export', { projects: [...exportSelection.projects], groups: [...exportSelection.groups] }); if (!result.status) notify.error(result.message); else if (!result.canceled) { exportDialog.value = false; skippedLinks.value = result.skippedLinks || []; if (skippedLinks.value.length) notify.warning('Export completed with skipped circular links.'); else notify.success('Archive exported successfully.'); } }
+  try { const result = await window.api.post('/transfer/export', { projects: [...exportSelection.projects], groups: [...exportSelection.groups] }); if (!result.status) notify.error(result.message); else if (!result.canceled) { exportDialog.value = false; skippedLinks.value = result.skippedLinks || []; if (skippedLinks.value.length) notify.warning('Export completed with skipped links.'); else notify.success('Archive exported successfully.'); } }
   catch (error) { notify.error(error.message); } finally { busy.value = false; }
 }
 async function inspect() {
