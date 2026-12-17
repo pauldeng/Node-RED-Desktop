@@ -1,5 +1,6 @@
 import { app, powerSaveBlocker } from 'electron';
-import Settings_file, { isPortable } from "../services/Settings_file.js";
+import Settings_file from "../services/Settings_file.js";
+import { isPortable } from "../services/folders.js";
 
 // "Start when I sign in": only for the portable copy on Windows.
 function setLoginItem(openAtLogin) {

@@ -32,6 +32,9 @@ export default function (started) {
       }
     }
 
+    // Some Linux desktops show no tray icon. A new start is then the only way to the projects and to Quit.
+    if (process.platform === "linux") return openManager("projects");
+
     // 2. Se clicado apenas no .exe (sem parâmetros de projeto):
     const userWindows = BrowserWindow.getAllWindows();
 

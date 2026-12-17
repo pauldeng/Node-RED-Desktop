@@ -66,12 +66,12 @@ function answersOnThisPc(port) {
 
   process.title = jsonParam.name;
 
-  const execPath = path.dirname(jsonParam.execPath);
+  const { baseFolder } = jsonParam;
   // Creat settings and read
   const settings_read = jsonParam.settings.settings;
 
-  // The app saves the paths in its own folder as relative paths.
-  if (settings_read.fileWorkingDirectory) settings_read.fileWorkingDirectory = path.resolve(execPath, settings_read.fileWorkingDirectory);
+  // The app saves the paths in its base folder as relative paths.
+  if (settings_read.fileWorkingDirectory) settings_read.fileWorkingDirectory = path.resolve(baseFolder, settings_read.fileWorkingDirectory);
 
   // Node-RED saves the installed modules in package.json. If the file is damaged, do not replace it: this would remove them.
   try {
@@ -92,8 +92,8 @@ function answersOnThisPc(port) {
 
   if (jsonParam.settings.settings.https?.enabled === true) {
     const https_settings = {
-      key: fs.readFileSync(path.resolve(execPath, settings_read.https.key)),
-      cert: fs.readFileSync(path.resolve(execPath, settings_read.https.cert)),
+      key: fs.readFileSync(path.resolve(baseFolder, settings_read.https.key)),
+      cert: fs.readFileSync(path.resolve(baseFolder, settings_read.https.cert)),
     };
 
     server = https.createServer(https_settings, app);

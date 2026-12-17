@@ -1,14 +1,13 @@
 import Settings_file, { saveRelativePaths } from "../services/Settings_file.js";
 import path from 'path';
 import net from 'node:net';
-import { app } from 'electron';
 import Password_settings from "../model/Password_settings.js";
 
 import ChildProcessManagerRED from '../services/childProcess/ChildProcessManagerRED.js';
 import { allowedName, checkStaticFolder, equalName, ownFolder } from '../services/ProjectTransfer.js';
 import { openGitFolder } from '../services/GitFolder.js';
 import { randomUUID } from 'crypto';
-const diretorioExecucao = path.dirname(app.getPath('exe'));
+import { baseFolder } from '../services/folders.js';
 import Logger from "../services/Logger.js";
 
 const canListen = (port) => new Promise(resolve => {
@@ -66,8 +65,8 @@ function applyForm(project, form, adminAuth) {
                 "page": { ...old.editorTheme?.page, "title": next.editorTheme.page.title },
                 "projects": { ...old.editorTheme?.projects, "enabled": project.gitFolder ? true : next.editorTheme.projects.enabled }
             },
-            "userDir": path.join(diretorioExecucao, "Node-RED", project.name),
-            "StaticPatch": path.resolve(diretorioExecucao, next.StaticFolder || "static"),
+            "userDir": path.join(baseFolder, "Node-RED", project.name),
+            "StaticPatch": path.resolve(baseFolder, next.StaticFolder || "static"),
             "StaticFolder": next.StaticFolder,
             "adminAuth": adminAuth && {
                 ...old.adminAuth,

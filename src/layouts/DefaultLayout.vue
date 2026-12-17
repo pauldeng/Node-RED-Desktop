@@ -7,6 +7,8 @@
           <v-tab :to="{ name: 'settings' }" replace>SETTINGS</v-tab>
           <v-tab v-if="isWindows" :to="{ name: 'transfer' }" replace>IMPORT / EXPORT</v-tab>
         </v-tabs>
+        <!-- Some Linux desktops show no tray icon, which has the other Quit. -->
+        <v-btn v-if="!isWindows" class="quit" variant="text" prepend-icon="mdi-power" @click="quit">Quit</v-btn>
       </div>
 
       <section class="page-content pa-4">
@@ -25,6 +27,7 @@ const theme = useTheme();
 watchEffect(() => { document.querySelector('meta[name="theme-color"]').content = theme.current.value.colors.surface; });
 
 const isWindows = window.api?.isWindows?.() === true;
+const quit = () => window.api.post("/quit");
 </script>
 
 <style scoped>
@@ -35,6 +38,12 @@ const isWindows = window.api?.isWindows?.() === true;
   width: 100%;
   z-index: 1000;
   background: rgb(var(--v-theme-surface));
+}
+
+.quit {
+  position: absolute;
+  top: 0;
+  right: 8px;
 }
 
 /* The title bar of the window: drag it to move the window. */

@@ -3,11 +3,11 @@ import Settings_file from "../Settings_file.js";
 import fs from 'fs/promises';
 import path from 'path';
 import { fork } from 'child_process';
-import { app } from "electron";
 
 import ElectronWindow from "../electron/ElectronWindow.js";
 import Logger from "../Logger.js";
 import { prepareGit } from "../GitFolder.js";
+import { baseFolder } from "../folders.js";
 
 const MAX_RETRIES = 5;
 const BASE_DELAY_MS = 2000;
@@ -118,7 +118,7 @@ class ChildProcessManagerRED {
     const logs = path.join(project.settings.userDir, 'logs');
     await Settings_file.Createfolder(logs);
 
-    const parametros = { name: project.name, execPath: app.getPath('exe'), settings: project, id: project.id };
+    const parametros = { name: project.name, baseFolder, settings: project, id: project.id };
     const child = fork(path.join(import.meta.dirname, 'NodeRedServerChildProcess.js'), [JSON.stringify(parametros)], {
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
       env: { ...process.env, NODE_USE_SYSTEM_CA: '1' } // Nodes also trust the CAs of the operating system.

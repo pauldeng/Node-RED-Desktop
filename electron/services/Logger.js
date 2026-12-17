@@ -1,9 +1,9 @@
-import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { format } from 'node:util';
+import { baseFolder } from './folders.js';
 
-export const logsFolder = path.join(path.dirname(app.getPath('exe')), 'Node-RED', 'logs');
+export const logsFolder = path.join(baseFolder, 'Node-RED', 'logs');
 const logFile = path.join(logsFolder, 'app.log');
 
 class Logger {

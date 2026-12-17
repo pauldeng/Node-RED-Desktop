@@ -66,6 +66,7 @@ export class App {
     // Hard links: quick, and they use no disk space. chrome-sandbox belongs to root, so it cannot be linked.
     const entries = fs.readdirSync(source).filter(name => !['chrome-sandbox', 'Node-RED'].includes(name));
     execFileSync('cp', ['-al', ...entries.map(name => path.join(source, name)), app.dir]);
+    fs.rmSync(path.join(app.dir, 'resources/linux-package'), { force: true }); // else the app would use the real data folder of the user
     fs.mkdirSync(app.data);
 
     app.xvfb = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1100x800x24'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
@@ -84,7 +85,7 @@ export class App {
       if (process.env.NODE_V8_COVERAGE && app.main) await Promise.race([app.quit(), timeout(12_000, null, { ref: false })]); // the app writes its coverage when it quits
       await app.kill();
       for (const child of [app.tray, app.bus, app.xvfb]) child.kill();
-      fs.chmodSync(app.data, 0o755);
+      for (const folder of [app.dir, app.data]) fs.chmodSync(folder, 0o755);
       fs.rmSync(app.dir, { recursive: true, force: true });
     });
     return app;

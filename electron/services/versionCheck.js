@@ -1,6 +1,7 @@
 import { app, dialog, net, shell } from 'electron';
 import pkg from '../../package.json' with { type: 'json' };
-import Settings_file, { isPortable } from './Settings_file.js';
+import Settings_file from './Settings_file.js';
+import { isPortable } from './folders.js';
 import Logger from './Logger.js';
 
 // Asks GitHub for the latest release, and tells the user if it is new.

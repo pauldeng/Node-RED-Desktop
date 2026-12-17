@@ -2,7 +2,8 @@ import { ipcMain, BrowserWindow, app, dialog } from 'electron';
 
 import ChildProcessManagerRED from "../services/childProcess/ChildProcessManagerRED.js";
 import ControlProject from "../model/ControlProject.js";
-import Settings_file, { isPortable } from "../services/Settings_file.js"
+import Settings_file from "../services/Settings_file.js"
+import { isPortable } from "../services/folders.js";
 
 import Project_openElectronWindow from "../model/Project_openElectronWindow.js"
 import ProjectLog from "../model/ProjectLog.js";
@@ -11,6 +12,8 @@ import ReorderProject from "../model/ReorderProject.js";
 import ProjectShortcut from "../model/ProjectShortcut.js";
 
 export function registerProjectRoutes() {
+
+  ipcMain.handle('POST:/quit', () => app.quit());
 
   ipcMain.handle('GET:/checkSettings', async () => ({
     ...await Settings_file.getFile(),

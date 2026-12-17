@@ -11,6 +11,7 @@ import Settings, { saveRelativePaths } from './Settings_file.js';
 import { isWebUrl } from './electron/ElectronWindow.js';
 import Workers from './childProcess/ChildProcessManagerRED.js';
 import Logger from './Logger.js';
+import { baseFolder } from './folders.js';
 
 const run = promisify(execFile);
 const ensureActive = signal => { if (signal?.aborted) throw new Error('Transfer canceled.'); };
@@ -32,8 +33,7 @@ async function runArchive(args, options, signal, onProgress) {
   ensureActive(signal);
 }
 const groups = ['redundancy', 'service', 'startupProjectWindow'];
-const root = () => path.dirname(app.getPath('exe'));
-const binary = () => path.join(app.isPackaged ? root() : app.getAppPath(), 'bin', '7zip', '7za.exe');
+const binary = () => path.join(app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath(), 'bin', '7zip', '7za.exe');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const privateKeys = '.sshkeys'; // Node-RED makes these Git keys. An export does not contain them.
 const groupValue = (s, key) => key === 'redundancy' ? s.redundancy : s.app?.[key];
@@ -45,7 +45,7 @@ export const allowedName = name => safeName(name) && !reservedName.test(name);
 
 // The folder of a project that the app can delete or replace. `others`: the projects that stay.
 export function ownFolder(name, others) {
-  const nodeDir = path.join(root(), 'Node-RED');
+  const nodeDir = path.join(baseFolder, 'Node-RED');
   // Windows ignores upper case, and dots and spaces at the end of a name.
   const key = item => path.join(nodeDir, item).toLowerCase().replace(/[. ]+(?=[\\/]|$)/g, '') + path.sep;
   if (!allowedName(name)) throw new Error(`The app cannot change the folder of a project with this name: ${name}`);
@@ -70,7 +70,7 @@ async function realPath(item) {
 
 // The folder contains the Node-RED folder of this app, or is in it.
 export async function sharesAppData(folder) {
-  const target = await realPath(path.resolve(root(), folder)), data = await realPath(path.join(root(), 'Node-RED'));
+  const target = await realPath(path.resolve(baseFolder, folder)), data = await realPath(path.join(baseFolder, 'Node-RED'));
   return isIn(target, data) || isIn(data, target);
 }
 
@@ -173,7 +173,7 @@ function compare(incoming, current) {
     projects: incoming.projects.map(project => {
       const matches = current.projects.filter(p => p.id === project.id || equalName(p.name, project.name));
       const { StaticFolder, fileWorkingDirectory, https } = project.settings;
-      const outside = [StaticFolder, fileWorkingDirectory, https?.key, https?.cert].filter(item => item && !isIn(root(), path.resolve(root(), item)));
+      const outside = [StaticFolder, fileWorkingDirectory, https?.key, https?.cert].filter(item => item && !isIn(baseFolder, path.resolve(baseFolder, item)));
       return { id: project.id, name: project.name, outside, incoming: project, existing: matches, conflict: matches.length > 0 };
     }),
     groups: groups.filter(key => groupValue(incoming, key) !== undefined).map(key => ({ key, incoming: groupValue(incoming, key), existing: groupValue(current, key) ?? null, conflict: JSON.stringify(groupValue(incoming, key)) !== JSON.stringify(groupValue(current, key)) }))
@@ -218,11 +218,11 @@ class ProjectTransfer {
       validateSettings(data);
       let total = 0, copied = 0;
       const skippedLinks = [], outside = [];
-      for (const p of selected) total += await countFiles(path.join(root(), 'Node-RED', p.name), signal, await gitFolderOf(p), outside);
+      for (const p of selected) total += await countFiles(path.join(baseFolder, 'Node-RED', p.name), signal, await gitFolderOf(p), outside);
       if (outside.length && !await confirmLinks(outside)) return { status: true, canceled: true };
       for (const p of selected) {
         if (!/^[a-zA-Z0-9_-]+$/.test(p.id)) throw new Error('Invalid project ID.');
-        await copyDirectory(path.join(root(), 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), await gitFolderOf(p), skippedLinks);
+        await copyDirectory(path.join(baseFolder, 'Node-RED', p.name), path.join(temp, 'projects', p.id), signal, () => report(Math.round(30 * ++copied / total), 'Copying project files'), await gitFolderOf(p), skippedLinks);
       }
       ensureActive(signal);
       report(30, 'Compressing archive');
@@ -259,7 +259,7 @@ class ProjectTransfer {
   async apply(file, selection, token, archiveHash, signal, report = () => {}) {
     let temp; const moved = []; let committed = false; let keepTemp = false;
     try {
-      temp = await fs.mkdtemp(path.join(root(), 'Node-RED', '.nrd-import-'));
+      temp = await fs.mkdtemp(path.join(baseFolder, 'Node-RED', '.nrd-import-'));
       report(0, 'Checking archive');
       if (createHash('sha256').update(await fs.readFile(file, { signal })).digest('hex') !== archiveHash) throw new Error('Archive changed. Inspect it again.');
       const incoming = await extract(file, path.join(temp, 'extracted'), signal, percent => report(Math.round(percent * 0.8), 'Extracting archive'));
@@ -296,7 +296,7 @@ class ProjectTransfer {
           await fs.rename(path.join(temp, 'extracted', 'projects', p.id), target);
           moved.push({ from: target });
           p.settings.userDir = target;
-          p.settings.StaticPatch = path.resolve(root(), p.settings.StaticFolder || 'static');
+          p.settings.StaticPatch = path.resolve(baseFolder, p.settings.StaticFolder || 'static');
           saveRelativePaths(p.settings);
         }
         current.projects = [...others, ...selected];
