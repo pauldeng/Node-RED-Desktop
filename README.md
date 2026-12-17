@@ -15,8 +15,8 @@ A cross-platform desktop application that bundles Node-RED and Node.js in a sing
 - **HTTPS Support**: Secure local instances using TLS certificate and key files.
 - **Git**: Use the flows in a local Git clone. Deploy saves into your clone.
 - **Company certificates**: Node-RED trusts the CA certificates of the operating system.
-- **Portable**: Copy the app folder and run it. It needs no admin rights.
-- **Cross-Platform Support**: Compatible with Windows 10/11 x64 and Ubuntu LTS x64.
+- **Portable**: Copy the app folder and run it. It needs no admin rights. On Linux, use the `.tar.gz`.
+- **Cross-Platform Support**: Compatible with Windows 10/11 x64 and Linux x64 (Ubuntu, Debian, Mint, Fedora and others).
 
 ![node-red-desktop](/resources/node-red-desktop-demonstration.gif) 
 
@@ -37,13 +37,39 @@ All data of the app is in the `Node-RED` folder beside the app. You can move the
 4. Start the app and check your flows.
 5. If there is a problem, quit the app and use the backup. Do not run the two copies at the same time.
 
-### Installed copy
+### Linux
+
+Download the file for your system from the release page:
+
+| System | File |
+|---|---|
+| Ubuntu, Debian, Mint | `Node-RED-Desktop-<version>-linux-amd64.deb` |
+| Fedora | `Node-RED-Desktop-<version>-linux-x86_64.rpm` |
+| Arch and others | `Node-RED-Desktop-<version>-linux-x64.tar.gz` (portable) |
+
+**On Ubuntu 24.04 and later, use the `.deb`.** A portable file does not start there, because the sandbox needs the AppArmor profile that the `.deb` installs.
+
+**Install:** `sudo apt install ./Node-RED-Desktop-<version>-linux-amd64.deb` or `sudo dnf install ./Node-RED-Desktop-<version>-linux-x86_64.rpm`. The app is in `/opt/Node-RED-Desktop`. Start it from the menu of your desktop.
+
+**Portable file:** unpack the `.tar.gz` into a folder where you can write, then start `NodeRedDesktop`. All data stays in the `Node-RED` folder beside the app, as in the Windows portable copy.
+
+**Data:** the packages keep all data in `~/.local/share/Node-RED-Desktop` (or `$XDG_DATA_HOME/Node-RED-Desktop`). It contains the `Node-RED` folder.
+
+**To upgrade:** quit the app, then install the new file. Your data stays. The app tells you about new versions.
+
+**To remove:** `sudo apt remove node-red-desktop` or `sudo dnf remove node-red-desktop`. Your data stays. Delete the data folder if you do not need it.
+
+**No tray icon:** some desktops, for example GNOME on Fedora and Debian, show no tray icon without an extension. Start the app again to open the Projects window. It has a **Quit** button. Right-click on the app icon also shows a **Projects** action.
+
+Import / Export is only on Windows.
+
+### Installed copy (Windows)
 
 **Version 2.9.0 and older: do not uninstall the app before you upgrade.** The old uninstaller deletes all flows. Make a copy of the `Node-RED` folder, then run the new installer over the old version. The new uninstaller keeps the `Node-RED` folder.
 
 ### Backup
 
-Make a copy of the `Node-RED` folder while the app is closed. It contains the projects, settings and passwords. Keep the copy in a safe place.
+Make a copy of the `Node-RED` folder while the app is closed. For the Linux packages, it is in the data folder (see Linux). It contains the projects, settings and passwords. Keep the copy in a safe place.
 
 The flows and the credentials file of a project that uses **Open Git folder** are in your clone. Make a copy of this folder also, or commit and push your work. The credentials key is in `Node-RED/settings.json`.
 
@@ -67,7 +93,7 @@ Put the certificate of your company CA into the certificate store of the operati
 
 ### Data that goes to the internet
 
-- The portable copy asks GitHub for the latest version when it starts. You can switch this off in **Settings**.
+- The portable copy and the Linux packages ask GitHub for the latest version when they start. You can switch this off in **Settings**.
 - Node-RED telemetry is off. If you switch it on in the Node-RED editor, Node-RED sends data to `telemetry.nodered.org`.
 
 ## Build

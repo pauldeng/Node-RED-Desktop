@@ -37,12 +37,12 @@ Key features:
 - **Primary / secondary redundancy** — two machines communicate via UDP heartbeat; the secondary takes over automatically if the primary goes offline.
 - **Per-project logging** — the output of each worker goes to one log file for each day. The app keeps 14 days.
 - **Git folder** — a project can use the flows in a local Git clone of the user.
-- **Portable** — without the installer, all data of the app stays in the app folder.
+- **Portable** — without the installer, all data of the app stays in the app folder. The Linux `.deb` and `.rpm` keep it in `$XDG_DATA_HOME/Node-RED-Desktop` (normally `~/.local/share/Node-RED-Desktop`).
 - **In-app Node-RED editor** — the editor can be opened in an embedded `BrowserWindow` or in the default system browser.
 - **Admin authentication** — per-project bcrypt-hashed credentials stored in `settings.json`.
 - **HTTPS support** — optional TLS for any project.
 
-Supported platforms: Windows 10/11 x64, Ubuntu LTS x64.
+Supported platforms: Windows 10/11 x64, Linux x64 (`.deb`, `.rpm` and `.tar.gz`). Import / Export, the Windows service and shortcuts operate only on Windows.
 
 ---
 
@@ -85,6 +85,7 @@ Node-RED-Desktop/
 │   ├── resources/              # App icons (nodered.ico, red.png)
 │   └── services/
 │       ├── GitFolder.js        # Opens a local Git clone as a project
+│       ├── folders.js          # isPortable, isLinuxPackage and baseFolder: where the data is
 │       ├── Logger.js           # App log: console and Node-RED/logs/app.log
 │       ├── ProjectTransfer.js  # Import / export, and the checks of names and folders
 │       ├── Settings_file.js    # Read/write Node-RED/settings.json
@@ -127,7 +128,9 @@ Node-RED-Desktop/
 │       └── worker.js           # State colours, start/stop/restart
 ├── test/                       # End-to-end tests (`npm test`)
 ├── installer/
-│   └── Node-Red-Installer.iss  # Inno Setup script for Windows installer
+│   ├── Node-Red-Installer.iss  # Inno Setup script for Windows installer
+│   ├── linux.json              # electron-builder config for the .deb and .rpm
+│   └── icons/                  # Icons of the Linux packages
 ├── bin/                        # External binaries copied beside the packaged executable
 │   ├── WinSW/                  # WinSW binary + generated XML config (runtime)
 │   └── 7zip/                   # 7-Zip executable
@@ -150,7 +153,7 @@ Node-RED-Desktop/
 **Entry:** [`electron/main.js`](electron/main.js)
 
 Startup sequence:
-1. A portable copy puts its Electron profile in `Node-RED/.profile`. Then `windowMain()` takes the single-instance lock and registers the `second-instance` handler (handles CLI parameters, window focus, and `startupProjectWindow` fallback).
+1. A portable copy or a Linux package puts its Electron profile in `<baseFolder>/Node-RED/.profile`. Then `windowMain()` takes the single-instance lock and registers the `second-instance` handler (handles CLI parameters, window focus, and `startupProjectWindow` fallback).
 2. `app.whenReady()` — Electron is ready. `windowRules()` sets the rules for all windows.
 3. Dynamically imports (ESM `await import(...)`) all services: redundancy dispatcher, IPC handlers, Logger, Settings_file.
 4. `Settings_file.initCheckFile()` — Creates `Node-RED/settings.json` with defaults if missing; updates absolute `userDir` / `StaticPatch` paths for all projects.
@@ -214,6 +217,7 @@ All channels are registered in [`electron/ipc-handlers/project.js`](electron/ipc
 
 | Channel | Method | Handler | Description |
 |---|---|---|---|
+| `POST:/quit` | `ipcMain.handle` | `app.quit()` | Quits the app. The Quit button of the Projects window (not on Windows) uses it |
 | `GET:/checkSettings` | `ipcMain.handle` | `Settings_file.getFile()` | Returns the full `settings.json` object |
 | `GET:/ctl_project_getStatus` | `ipcMain.handle` | `ChildProcessManagerRED.getStatus()` | Returns array of `{id, name, pid, rssBytes, cpuPercent, state, lastError}`. A stopped project is not in the list |
 | `POST:/ctl_project_addProject` | `ipcMain.handle` | `ControlProject.add(data)` | Creates a new project; starts worker if `autoStart` is true |
@@ -258,7 +262,7 @@ All channels are registered in [`electron/ipc-handlers/project.js`](electron/ipc
 
 ## 6. Configuration File (`settings.json`)
 
-**Path at runtime:** `<exe_dir>/Node-RED/settings.json`
+**Path at runtime:** `<baseFolder>/Node-RED/settings.json`. `baseFolder` (`electron/services/folders.js`) is the folder of the executable. In a Linux package it is `$XDG_DATA_HOME/Node-RED-Desktop`, or `~/.local/share/Node-RED-Desktop` if the variable is empty or not a full path. A Linux package has the marker file `resources/linux-package`.
 
 This file is created automatically on first launch with sensible defaults by `Settings_file.#Creat_file()`.
 
@@ -279,7 +283,7 @@ This file is created automatically on first launch with sensible defaults by `Se
     "theme": "dark",          // "dark" | "light" | "system"
     "keepAwake": false,       // No automatic sleep while the app runs. Sleep by the user or a closed lid still operates
     "openAtLogin": false,     // Windows, portable copy only
-    "checkVersions": true,    // Look for a new release at the start (portable copy only)
+    "checkVersions": true,    // Look for a new release at the start (not for a copy from the Windows installer)
     "service": {
       "name": "Node-RED-Desktop",
       "description": "Node-RED-Desktop",
@@ -331,8 +335,8 @@ This file is created automatically on first launch with sensible defaults by `Se
         "adminAuth": null,    // null or { type, users: [{username, password (bcrypt), permissions}] }
         "https": {
           "enabled": false,
-          "key": "",   // Absolute, or relative to exe_dir
-          "cert": ""   // Absolute, or relative to exe_dir
+          "key": "",   // Absolute, or relative to baseFolder
+          "cert": ""   // Absolute, or relative to baseFolder
         },
         "telemetry": { "enabled": false, "updateNotification": false },
         "contextStorage": {
@@ -531,13 +535,21 @@ npm run build64linux
 
 Same as above but targets `linux`.
 
+### Linux packages
+
+```bash
+npm run package:linux
+```
+
+This runs `build64linux`, then makes three files in `build/`: `Node-RED-Desktop-<version>-linux-amd64.deb`, `-linux-x86_64.rpm` and `-linux-x64.tar.gz`. It needs `rpmbuild` (Ubuntu package `rpm`) and bash. The `.tar.gz` is the portable copy. `electron-builder` makes the packages (`installer/linux.json`, `--prepackaged`, `--publish never`). They install to `/opt/Node-RED-Desktop`. The `.deb` installs an AppArmor profile, which Ubuntu 24.04 and later need for the sandbox. Do not use `--no-sandbox`. The script adds the marker file `resources/linux-package` after it makes the `.tar.gz`, so that only the packages have it.
+
 ### Both Builds
 
 `npm run trim` (part of each build) removes the Chromium languages other than `en-US`.
 
 ### Release
 
-Push a version tag, for example `v2.10.0`. `.github/workflows/release.yml` then builds a draft release with the Windows installer and the portable ZIP. The tag must agree with `version` in `package.json`.
+Push a version tag, for example `v2.10.0`. `.github/workflows/release.yml` then builds a draft release with the Windows installer, the portable ZIP and the three Linux files (job `linux`). The tag must agree with `version` in `package.json`.
 
 ### Windows Installer
 
@@ -582,14 +594,14 @@ Always prefix with the HTTP verb followed by `:`.
 
 ### Paths
 
-- **Never hard-code absolute paths.** Always use `path.join(app.getPath('exe'), ...)` or `path.dirname(app.getPath('exe'))` to compute paths relative to the executable directory.
+- **Never hard-code absolute paths.** For data, use `baseFolder` from `electron/services/folders.js`. For the app files (for example `bin/`), use `path.dirname(app.getPath('exe'))`. The app folder of a Linux package is read-only: never write there.
 - Static paths are resolved at runtime and written back to `settings.json` by `Settings_file.writePatchProject()`.
 
 ---
 
 ## 13. Important Constraints & Gotchas
 
-1. **Single-instance lock** — `windowMain.js` calls `app.requestSingleInstanceLock({ argv: process.argv })`. If the app is already running, the second instance exits immediately with `app.exit(0)`. In the primary instance, `second-instance` receives the forwarded arguments and handles them: if `--project` CLI parameters are present, it opens the requested project window; if launched without parameters, it focuses existing windows or opens `settings.app.startupProjectWindow` if no user window is open. Without a startup window, it opens the manager window. Do not bypass this.
+1. **Single-instance lock** — `windowMain.js` calls `app.requestSingleInstanceLock({ argv: process.argv })`. If the app is already running, the second instance exits immediately with `app.exit(0)`. In the primary instance, `second-instance` receives the forwarded arguments and handles them: if `--project` CLI parameters are present, it opens the requested project window; if launched without parameters, it focuses existing windows or opens `settings.app.startupProjectWindow` if no user window is open. Without a startup window, it opens the manager window. On Linux, a start without `--project` always opens the Projects window (section 14, rule 4). Do not bypass this.
 
 2. **ESM dynamic imports in main process** — Services are loaded with `await import()` inside the `start()` function in `main.js` to avoid issues with Electron ESM top-level await. Follow this pattern for new services.
 
@@ -676,6 +688,7 @@ All parameters support standard CLI formats:
      - `CommandLineService.handleArgs(process.argv)` is executed to open the target project window.
 
 4. **Executable Click Without Parameters (Second-Instance Rule):**
+   - **On Linux:** always opens the Projects window, and the rules below do not apply. Some desktops (GNOME on Fedora and Debian) show no tray icon, so the Projects window has a Quit button (IPC route `POST:/quit`). The menu entry of the packages also has a "Projects" action. It uses `--show-projects`, which opens only the Projects window, also if the app did not run.
    - When the user launches `NodeRedDesktop.exe` without any CLI parameters while an instance is already running:
      - **If any user window is already open:** Restores, shows, focuses, and brings the open window(s) to the front (`win.restore()`, `win.show()`, `win.focus()`, `win.moveTop()`).
      - **If no user window is open (app running purely in background / tray):** Reads the current `settings.json` and opens the window configured in `settings.app.startupProjectWindow` (`url`, `fullscreen`), ensuring the worker for `startupProjectWindow.id` is started if needed.
